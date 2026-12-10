@@ -23,6 +23,9 @@
 <label>Departure time (e.g. 10:30 PM or 22:30, blank = now)</label><input id="dep" type="text" inputmode="text" placeholder="now">
 <button id="go">Plan trip</button><div id="msg" class="muted"></div><button type="button" id="save" hidden>💾 Save trip</button></div>
 <div id="map"></div><div id="sum"></div><div id="out"></div>
+<div class="card" id="ratecard"><b>Rate reference</b> <span class="muted">(read-only)</span>
+<div class="muted">Every station with a known rate. Estimates are marked. Confirm the price in the car before charging.</div>
+<div id="rates"><div class="muted">Loading…</div></div></div>
 <div class="card"><b>Charging history</b> <span class="muted">(from your Tesla app · read-only · all off-peak)</span><div id="hist"></div><div class="muted">The planner uses these rates for 11 PM–8 AM (off-peak).</div></div>
 <div class="card"><b>Saved prices</b> <span id="pcount" class="muted"></span>
 <div class="muted">Stored only on this phone. Export a backup file now and then.</div>

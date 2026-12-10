@@ -26,3 +26,11 @@ label.chk{display:flex;align-items:center;gap:8px;margin-top:10px}label.chk inpu
 .nav{margin:6px 0;display:flex;gap:10px;align-items:center}.nav a.car{background:#3e6ae1;color:#fff;padding:6px 12px;border-radius:8px;text-decoration:none;font-weight:600}.nav a.gm{font-size:.85em;color:#3e6ae1}.hint{margin:6px 4px}
 
 .trip{border-top:1px solid #333;padding:8px 0}.trip:first-child{border-top:0}.trip .sm{margin-right:6px}.sm.del{background:#dc2626}#save{margin-top:8px;background:#16a34a}
+#rates .rgrp{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#444;margin:12px 0 2px}
+#rates .rgrp+.opt{border-top:0}
+#rates .opt{line-height:1.35}
+#rates .opt>b{font-size:16px}
+#rates .rr{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:16px;padding:1px 0}
+#rates .rr .when{margin-left:auto;text-align:right}
+#rates .rr.unk .when{color:#b45309}
+#rates .ys{background:#eff6ff;border-radius:8px;padding:6px 8px;margin-top:6px}
