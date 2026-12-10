@@ -204,17 +204,19 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
   const ex=near.find(s=>s.id==ps.id);if(ex){ex.mile=mile;ex.off=off;Object.assign(ex,ps,ex.price?{price:ex.price}:{})}else near.push(ps);return ex||ps};
  for(const w of ordered)placePin(w);near.sort((x,y)=>x.mile-y.mile);
  const keep=new Set(ordered.map(w=>String(w.id)));
- if(avoidIds.length){for(let i=near.length-1;i>=0;i--)if(avoidIds.map(String).includes(String(near[i].id))&&!keep.has(String(near[i].id)))near.splice(i,1)}
+ const avoidList=Array.isArray(p.avoid)?p.avoid:avoidIds;
+ if(avoidList.length){const av=new Set(avoidList.map(String));for(let i=near.length-1;i>=0;i--)if(av.has(String(near[i].id))&&!keep.has(String(near[i].id)))near.splice(i,1)}
  let pin=null;const lastW=ordered.filter(w=>w.role==='last'||w.role==='both').pop();
  if(lastW){const site=near.find(s=>s.id==lastW.id),toDest=+Math.max(0,total-(site.mile-site.off)+site.off).toFixed(1);
   if(buf+toDest/rng*100>100)return {route:coords,sites:near,total_miles:+total.toFixed(1),drive_hours:+(r.duration/3600/Planner.SPEED_F).toFixed(1),dep,error:`${site.name} is about ${Math.round(toDest)} miles from the destination. Even a 100% charge there is not enough to arrive with ${buf}% battery. Pick a closer last stop, or clear Last stop.`};
   pin={site,toDest,toFinish:finish?hav([site.lat,site.lon],[finish.site.lat,finish.site.lon])*1.3:null}}
  const firstW=ordered.find(w=>w.role==='first'||w.role==='both');
  const locks=[];const used=new Set();
- const takeCharge=id=>{const hit=locksFromOverrides().find(l=>l.id==id);used.add(String(id));return hit||{}};
+ const chargeLocks=Array.isArray(p.locks)?p.locks:locksFromOverrides();
+ const takeCharge=id=>{const hit=chargeLocks.find(l=>l.id==id);used.add(String(id));return hit||{}};
  if(firstW){const c=takeCharge(firstW.id);locks.push({id:firstW.id,first:true,forced:true,target:c.leaveClock!=null?undefined:c.target,leaveClock:c.leaveClock})}
  for(const w of ordered){if(w.role!=='mid')continue;const c=takeCharge(w.id);locks.push({id:w.id,forced:true,target:c.leaveClock!=null?undefined:c.target,leaveClock:c.leaveClock})}
- for(const l of locksFromOverrides()){if(used.has(String(l.id)))continue;if(firstW){const fs=near.find(s=>s.id==firstW.id),st=near.find(s=>s.id==l.id);if(fs&&st&&st.mile<fs.mile-0.5)continue}locks.push(l)}
+ for(const l of chargeLocks){if(used.has(String(l.id)))continue;if(firstW){const fs=near.find(s=>s.id==firstW.id),st=near.find(s=>s.id==l.id);if(fs&&st&&st.mile<fs.mile-0.5)continue}locks.push(l)}
  const o={total,speed,rng,batt,kpm,buf,chg,max,dep,finish,pin};if(locks.length)o.locks=locks;
  const R=Planner.optimize(near,o),base={route:coords,sites:near,total_miles:+total.toFixed(1),drive_hours:+(r.duration/3600/Planner.SPEED_F).toFixed(1),dep};
  if(R.error)return {...base,error:R.error};tagOverrides(R.stops);
@@ -420,7 +422,7 @@ const defName=()=>`${($('s').value||'Start').split(',')[0].trim()} → ${($('d')
 function saveTrip(name){name=(name||'').trim()||defName();const t=loadTrips();const rec=tripRecord(name);t.unshift(rec);saveTrips(t);return rec}
 function deleteTrip(id){const t=loadTrips().filter(x=>x.id!=id);saveTrips(t)}
 function fillTrip(id){const x=loadTrips().find(y=>y.id==id);if(!x)return null;const v=x.inputs||{};
- FIELDS.forEach(k=>{if(v[k]!=null)$(k).value=v[k]});CHK.forEach(k=>{$(k).checked=!!v[k]});finUI();
+ carLock=true;FIELDS.forEach(k=>{if(v[k]!=null)$(k).value=v[k]});CHK.forEach(k=>{$(k).checked=!!v[k]});finUI();carLock=false;
  ['s','d'].forEach(k=>{$(k+'s').innerHTML='';const g=x.geo&&x.geo[k];if(g)pick[k]={...g,q:$(k).value};else delete pick[k]});
  if(v.first_stop&&v.first_stop.id!=null&&v.first_stop.name)selectFirst(v.first_stop);else clearFirst();
  if(v.last_stop&&v.last_stop.id!=null&&v.last_stop.name)selectPin(v.last_stop);else clearPin();
@@ -433,11 +435,11 @@ function startEdit(id){const x=fillTrip(id);if(!x)return;editingId=id;$('tname')
  last=null;planKey=null;$('save').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';
  showMsg('Opened in the form. Change anything, tap Plan trip, then Save changes.',false);renderTrips();
  if($('editbar').scrollIntoView)$('editbar').scrollIntoView({block:'start'})}
-function stopEdit(){editingId=null;$('editbar').hidden=true;showMsg('Stopped editing. Save trip will create a new one.',false);$('save').hidden=!(last&&last.stops);renderTrips()}
-let flashId=null,flashWord='';
+function stopEdit(){editingId=null;$('editbar').hidden=true;writeCar(savedCar());showMsg('Stopped editing. Save trip will create a new one.',false);$('save').hidden=!(last&&last.stops);renderTrips()}
+let flashId=null,flashWord='',flashSet=new Set();
 function formatWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(+d))return String(iso).slice(0,16).replace('T',' ');
  return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
-function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;layer.clearLayers();last=null;flashId=id;flashWord=word;renderTrips();
+function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());renderTrips();
  const sc=$('tripsc');if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'})}
 function saveChanges(){if(!editingId)return;const t=loadTrips(),i=t.findIndex(x=>x.id==editingId);
  if(i<0){showMsg('That saved trip is no longer on this phone. Use Save as new trip.',true);return}
@@ -448,8 +450,8 @@ function saveAsNew(){const base=($('tname').value||'').trim()||defName(),orig=ed
 function renderTrips(){const t=loadTrips(),el=$('trips');$('tcount').textContent=t.length?`(${t.length})`:'';
  if(!t.length){el.innerHTML='<div class="muted">No saved trips yet. Plan a trip, then tap Save trip.</div>';return}
  el.innerHTML=t.map(x=>{const s=x.summary||{};const pin=x.inputs&&x.inputs.last_stop&&x.inputs.last_stop.name;const first=x.inputs&&x.inputs.first_stop&&x.inputs.first_stop.name;
-  const badge=x.id===flashId?`<span class="flash">${esc(flashWord)}</span> `:'';
-  return `<div class="trip${x.id===editingId?' on':''}${x.id===flashId?' flashrow':''}" data-trip="${x.id}"><b>${esc(x.name)}</b><div class="muted">${badge}${s.leave?'Leave '+esc(s.leave)+' · ':''}${s.total!=null?'est. $'+(+s.total).toFixed(2)+' · ':''}${(s.stops||[]).length} stop(s)${(s.stops||[]).length?': '+esc(s.stops.map(n=>n.split(',')[0]).join(' → ')):''}${first?`<br>First stop: ${esc(first)}`:''}${pin?`<br>Last stop: ${esc(pin)}`:''}<br>${esc(formatWhen(s.saved))}</div>
+  const badge=(x.id===flashId||flashSet.has(x.id))?`<span class="flash">${esc(flashWord)}</span> `:'';
+  return `<div class="trip${x.id===editingId?' on':''}${(x.id===flashId||flashSet.has(x.id))?' flashrow':''}" data-trip="${x.id}"><b>${esc(x.name)}</b><div class="muted">${badge}${s.leave?'Leave '+esc(s.leave)+' · ':''}${s.total!=null?'est. $'+(+s.total).toFixed(2)+' · ':''}${(s.stops||[]).length} stop(s)${(s.stops||[]).length?': '+esc(s.stops.map(n=>n.split(',')[0]).join(' → ')):''}${first?`<br>First stop: ${esc(first)}`:''}${pin?`<br>Last stop: ${esc(pin)}`:''}<br>${esc(formatWhen(s.saved))}</div>
   <div class="tacts"><button type="button" class="sm" data-t="edit" data-tid="${x.id}">Edit</button><button type="button" class="sm del" data-t="del" data-tid="${x.id}">Delete</button></div></div>`}).join('')}
 $('trips').addEventListener('click',e=>{const b=e.target.closest('button[data-tid]');if(!b)return;const id=b.dataset.tid,x=loadTrips().find(y=>y.id==id);if(!x)return;
  if(b.dataset.t=='edit')startEdit(id);
@@ -458,5 +460,50 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  if(b.dataset.act==='save')saveChanges();else if(b.dataset.act==='saveas')saveAsNew();else if(b.dataset.act==='cancel')stopEdit()});
 $('save').onclick=()=>{if(editingId){saveChanges();return}const n=prompt('Name this trip',defName());if(n===null)return;const rec=saveTrip(n);collapseAfterSave(rec.id,'Saved')};
 $('rev').onclick=()=>{const a=$('s').value;$('s').value=$('d').value;$('d').value=a;const ps=pick.s;pick.s=pick.d;pick.d=ps;['s','d'].forEach(k=>{if(!pick[k])delete pick[k];$(k+'s').innerHTML=''})};
+const FACTORY={rng:'300',bat:'90',kpm:'0.30',buf:'10',to:'80',mx:'90',finto:'80',fin:false};
+const CAR_NUM=['rng','bat','kpm','buf','to','mx','finto'];
+let carLock=false;
+function readCar(){const o={};CAR_NUM.forEach(k=>o[k]=$(k).value);o.fin=!!$('fin').checked;return o}
+function writeCar(d){carLock=true;CAR_NUM.forEach(k=>{if(d&&d[k]!=null)$(k).value=d[k]});if(d&&d.fin!=null)$('fin').checked=!!d.fin;finUI();carLock=false}
+function savedCar(){const d=LS.get('ttp_defaults',null);return d&&typeof d==='object'?d:FACTORY}
+function showDef(text){$('defmsg').textContent=text;$('defnote').hidden=false}
+function persistCar(){if(carLock)return;LS.set('ttp_defaults',readCar());showDef('Saved as default')}
+function locksFromSaved(v){const map={};v=v||{};
+ if(Array.isArray(v.charge_overrides))v.charge_overrides.forEach(c=>{if(c&&c.id!=null&&isFinite(+c.pct)&&+c.pct>=1&&+c.pct<=100)map[c.id]={id:+c.id,target:Math.round(+c.pct)}});
+ if(Array.isArray(v.leave_overrides))v.leave_overrides.forEach(c=>{const clock=c&&c.leave!=null?Planner.parseTime(c.leave):NaN;if(c&&c.id!=null&&clock!=null&&!isNaN(clock))map[c.id]={id:+c.id,leaveClock:clock}});
+ return Object.values(map)}
+function openApply(){const trips=loadTrips();$('applymsg').textContent='';$('applyall').checked=false;
+ if(!trips.length){$('applylist').innerHTML='<div class="muted">No saved trips yet. New trips already use these settings.</div>';$('applyallrow').hidden=true;$('applygo').hidden=true}
+ else{$('applyallrow').hidden=false;$('applygo').hidden=false;$('applylist').innerHTML=trips.map(t=>`<label class="chk"><input type="checkbox" class="applyone" value="${esc(t.id)}"> ${esc(t.name)}</label>`).join('')}
+ $('applydlg').showModal()}
+async function applyToTrips(ids){const settings=readCar(),t=loadTrips(),fail=[];let n=0;
+ $('applymsg').textContent='Updating…';$('applygo').disabled=true;
+ for(const id of ids){const i=t.findIndex(x=>x.id===id);if(i<0)continue;const rec=t[i],v={...(rec.inputs||{})};
+  CAR_NUM.forEach(k=>{if(settings[k]!=null)v[k]=settings[k]});v.fin=!!settings.fin;
+  let start=rec.geo&&rec.geo.s,dest=rec.geo&&rec.geo.d;
+  try{if(!start&&v.s){const g=await geocode(v.s);start=g[0]}if(!dest&&v.d){const g=await geocode(v.d);dest=g[0]}
+   if(!start||!dest)throw 'Missing start or destination';
+   const r=await plan({start,dest,range:v.rng,battery:v.bat,kwh_per_mile:v.kpm,buffer:v.buf,charge_to:v.to,max_charge:v.mx,finish:!!v.fin,finish_to:v.finto,depart_hour:(v.dep||'').trim(),pin:v.last_stop,first:v.first_stop,mids:v.mid_stops||[],avoid:v.avoid_stops||[],locks:locksFromSaved(v)});
+   const summary={...(rec.summary||{}),saved:new Date().toISOString()};
+   if(r&&r.stops){summary.stops=r.stops.map(s=>s.name);summary.total=r.total_cost??null;summary.leave=r.dep!=null?fh(r.dep):null}
+   else{fail.push(rec.name+': '+(r&&r.error||'could not replan'))}
+   t[i]={...rec,inputs:v,geo:{s:start,d:dest},summary}}
+  catch(e){fail.push(rec.name+': '+e);v.fin=!!settings.fin;t[i]={...rec,inputs:v,summary:{...(rec.summary||{}),saved:new Date().toISOString()}}}
+  n++}
+ saveTrips(t);$('applygo').disabled=false;$('applydlg').close();
+ flashId=null;flashWord='Updated';flashSet=new Set(ids);renderTrips();
+ const sc=$('tripsc');if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'});
+ showMsg(fail.length?`Updated ${n} saved trip${n===1?'':'s'}. ${fail.length} could not be replanned.`:`Updated ${n} saved trip${n===1?'':'s'}.`,!!fail.length)}
+CAR_NUM.forEach(id=>$(id).addEventListener('change',persistCar));
+$('fin').addEventListener('change',()=>{finUI();persistCar()});
+$('resetdefs').onclick=()=>{writeCar(FACTORY);LS.set('ttp_defaults',{...FACTORY});showDef('Factory defaults restored')};
+$('applyform').onsubmit=e=>e.preventDefault();
+$('applyopen').onclick=openApply;
+$('applycancel').onclick=()=>$('applydlg').close();
+$('applyall').onchange=()=>{document.querySelectorAll('.applyone').forEach(c=>{c.checked=$('applyall').checked})};
+$('applylist').addEventListener('change',e=>{if(!e.target.classList.contains('applyone'))return;const all=[...document.querySelectorAll('.applyone')];$('applyall').checked=all.length>0&&all.every(c=>c.checked)});
+$('applygo').onclick=()=>{const ids=[...document.querySelectorAll('.applyone')].filter(c=>c.checked).map(c=>c.value);
+ if(!ids.length){$('applymsg').textContent='Choose at least one saved trip.';return}applyToTrips(ids)};
+writeCar(savedCar());
 renderTrips();
 applyPricePush();showCount();loadHist();loadSites().then(()=>{if(P.get('auto'))go()});

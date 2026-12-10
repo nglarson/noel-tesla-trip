@@ -1,5 +1,7 @@
 body{font-family:-apple-system,system-ui,sans-serif;margin:0;background:#f4f4f6;color:#111;padding-bottom:env(safe-area-inset-bottom)}
 header{background:#171a20;color:#fff;padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top));font-weight:600}
+header .by{font-weight:400;font-size:12px;color:#9ca3af;margin-top:2px;line-height:1.35}
+header .by a{color:#c5cad3;text-decoration:underline;text-underline-offset:2px}
 .wrap{max-width:720px;margin:auto;padding:12px}
 .card{background:#fff;border-radius:12px;padding:12px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
 label{display:block;font-size:13px;color:#555;margin-top:8px}
@@ -48,6 +50,12 @@ label.chk{display:flex;align-items:center;gap:8px;margin-top:10px}label.chk inpu
 #firsts .hit .cheap,#adds .hit .cheap,.chgbox .hit .cheap{color:#15803d;font-weight:600}
 .stopacts{display:flex;gap:8px;margin-top:8px}.stopacts button{flex:1;margin:0;min-height:44px;font-size:15px}
 .chgbox{margin-top:8px}.chgbox .pickst{display:block;width:100%;text-align:left;min-height:44px;margin-top:6px}
+.defnote{background:#ecfdf5;color:#14532d;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:14px}
+.defnote .sm{margin-top:8px}
+#resetdefs{background:transparent;color:#3e6ae1;padding:8px 0;font-size:15px;text-align:left}
+#applylist .chk{min-height:44px;font-size:16px;color:#111;margin:0;padding:8px 0;border-top:1px solid #eee}
+#applydlg{max-height:min(90vh,640px);overflow:auto}
+.defnote .sm{width:100%}
 .flash{display:inline-block;background:#16a34a;color:#fff;border-radius:6px;padding:2px 8px;font-weight:700;font-size:12px;margin-right:4px}
 .trip.flashrow{box-shadow:inset 0 0 0 2px #16a34a;border-radius:8px}
 #rates .rgrp{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#444;margin:12px 0 2px}
