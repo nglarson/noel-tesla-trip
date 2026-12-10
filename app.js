@@ -8,7 +8,7 @@ const showCount=()=>{const ids=new Set(Object.keys(loadPrices()));(typeof HIST!=
 // ---- Superchargers: bundled list, optional live refresh (supercharge.info sends CORS *)
 let SITES=[],HIST={sessions:[]},histReady=false;
 async function loadHist(){try{HIST=await (await fetch('history.json',{cache:'no-store'})).json()}catch{}histReady=true;renderHist();renderRates();showCount();
- if(pinSel)selectPin(pinSel);else if($('last')&&$('last').value.trim().length>1)renderLastSug($('last').value)}
+ if(pinSel)selectPin(pinSel);if(firstSel)selectFirst(firstSel);refreshLastSearch()}
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fd=d=>MON[+d.slice(5,7)-1]+' '+(+d.slice(8,10));
 const histFor=id=>HIST.sessions.filter(x=>x.site_id==id).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
@@ -28,7 +28,7 @@ function builtinPrice(id){const sp=schedPrice(id);if(sp)return sp;const h=histFo
  const rate=x.price_per_kwh||+(x.cost_usd/x.kwh).toFixed(3),op=HIST.default_off_peak||{start:23,end:8},a=x.off_peak_start??op.start,b=x.off_peak_end??op.end;
  const hourly=Array(24).fill(null);for(let i=a;i!=b;i=(i+1)%24)hourly[i]=rate;return {name:x.label,hourly,entered:x.date,source:'built-in (charging history)',builtin:true}}
 function renderHist(){const s=[...HIST.sessions].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
- $('hist').innerHTML=s.map(x=>{const t=x.time.split(':');return `<div class="opt"><b>${esc(x.label)}</b><br>${fd(x.date)}, ${x.date.slice(0,4)} · ${fh(+t[0]+t[1]/60)} · <b>$${x.cost_usd.toFixed(2)}</b> · ${esc(x.period)}${x.kwh?` · ${x.kwh} kWh`:''}${x.price_per_kwh?` · $${(+x.price_per_kwh).toFixed(2)}/kWh`:' · $/kWh not recorded'}</div>`}).join('')||'<div class="muted">No sessions.</div>'}
+ $('hist').innerHTML=s.map(x=>{const t=x.time.split(':');return `<div class="opt"><b>${esc(x.label)}</b><br>${fd(x.date)}, ${x.date.slice(0,4)} · ${fh(+t[0]+t[1]/60)} · <b>$${x.cost_usd.toFixed(2)}</b> · ${esc(x.period)}${x.kwh?` · ${x.kwh} kWh`:''}${x.price_per_kwh?` · $${(+x.price_per_kwh).toFixed(2)}/kWh`:' · $/kWh not recorded'}${x.duration_min?` · ${x.duration_min} min`:''}</div>`}).join('')||'<div class="muted">No sessions.</div>'}
 // Read-only rate list from history.json (schedules, then history-only off-peak). localStorage prices are shown in addition, labeled as saved on this phone.
 function fmtClock(h){h=+h;if(!isFinite(h))return '';if(Math.abs(h-24)<1e-9)return '12 AM';
  const w=((h%24)+24)%24;if(w<1e-9)return '12 AM';let H=Math.floor(w+1e-9),m=Math.round((w-H)*60);if(m===60){H++;m=0}if(H>=24)return '12 AM';
@@ -77,12 +77,19 @@ function renderRates(){const el=$('rates');if(!el||!histReady)return;const price
  if(extra.length)parts.push('<div class="rgrp">Your saved prices</div>'+extra.map(s=>s.html).join(''));
  el.innerHTML=parts.join('')||'<div class="muted">No rates yet.</div>'}
 function refreshLastSearch(){if($('last')&&!pinSel&&$('last').value.trim().length>1)renderLastSug($('last').value);if($('first')&&!firstSel&&$('first').value.trim().length>1)renderFirstSug($('first').value)}
-async function loadSites(){const c=LS.get('ttp_sites',null);
- if(c){SITES=c.sites;$('sinfo').textContent=`${SITES.length} sites, updated ${c.generated}`;refreshLastSearch();return}
- const j=await (await fetch('sites.json')).json();SITES=j.sites;$('sinfo').textContent=`${SITES.length} sites (bundled ${j.generated})`;refreshLastSearch()}
+function withAddr(sites,byId){return sites.map(s=>{
+ if(s[6]||s[7]||s[9])return s;const b=byId.get(s[0]);if(!b)return s;
+ return [s[0],s[1],s[2],s[3],s[4],s[5],b[6]||'',b[7]||'',b[8]||'',String(b[9]||'')]})}
+async function loadSites(){
+ let bundled=[],gen='';
+ try{const j=await (await fetch('sites.json')).json();bundled=j.sites||[];gen=j.generated||''}catch{}
+ const byId=new Map(bundled.map(s=>[s[0],s])),c=LS.get('ttp_sites',null);
+ if(c&&Array.isArray(c.sites)&&c.sites.length){SITES=withAddr(c.sites,byId);$('sinfo').textContent=`${SITES.length} sites, updated ${c.generated}`}
+ else{SITES=bundled;$('sinfo').textContent=`${SITES.length} sites (bundled ${gen})`}
+ indexSites();refreshLastSearch()}
 $('ref').onclick=async()=>{$('sinfo').textContent='Downloading…';try{
  const a=await (await fetch('https://supercharge.info/service/supercharge/allSites')).json(),C=new Set(['USA','Canada','Mexico']);
- const s=a.filter(x=>x.status==='OPEN'&&x.gps&&C.has(x.address?.country)).map(x=>[x.id,x.name,+x.gps.latitude.toFixed(5),+x.gps.longitude.toFixed(5),x.stallCount,x.powerKilowatt]);
+ const s=a.filter(x=>x.status==='OPEN'&&x.gps&&C.has(x.address?.country)).map(x=>{const ad=x.address||{};return [x.id,x.name,+x.gps.latitude.toFixed(5),+x.gps.longitude.toFixed(5),x.stallCount,x.powerKilowatt,ad.street||'',ad.city||'',ad.state||'',ad.zip||'']});
  LS.set('ttp_sites',{generated:new Date().toISOString().slice(0,10),sites:s});await loadSites()}catch(e){$('sinfo').textContent='Update failed ('+e+'); using saved list.';loadSites()}};
 // ---- Nominatim: 1 request/sec max, cached, no per-keystroke autocomplete (per usage policy)
 let lastGeo=0;const geoCache=LS.get('ttp_geo',{});
@@ -108,29 +115,48 @@ let pinSel=null,firstSel=null,midPins=[],avoidIds=[],lastHits=[],firstHits=[],st
 function locksFromOverrides(){return Object.entries(stopOverrides).map(([id,s])=>{if(!s)return null;if(s.mode==='leave'&&s.clock!=null)return {id:+id,leaveClock:+s.clock};if(s.pct!=null&&isFinite(+s.pct))return {id:+id,target:+s.pct};return null}).filter(Boolean)}
 function tagOverrides(stops){if(!stops)return;for(const s of stops){const o=stopOverrides[String(s.id)];if(!o)continue;s.override=true;if(o.mode==='pct')s.override_pct=o.pct;if(o.mode==='leave')s.leave_clock=o.clock}}
 function cheapRate(id){const p=loadPrices()[id]||builtinPrice(id);if(!p||!Array.isArray(p.hourly))return null;const k=p.hourly.filter(x=>x!=null&&isFinite(+x));return k.length?Math.min(...k):null}
-function searchStations(q){q=String(q||'').trim().toLowerCase();if(q.length<2||!SITES.length)return [];
- const words=q.split(/\s+/).filter(Boolean),out=[];
- for(const [id,name,lat,lng] of SITES){const n=String(name).toLowerCase();if(!words.every(w=>n.includes(w)||String(id)===q))continue;
-  out.push({id,name,lat,lon:lng,rate:cheapRate(id),used:histFor(id).length})}
+const DROPW=new Set(['united','states','usa']);
+const ABBR={w:'west',west:'west',e:'east',east:'east',n:'north',north:'north',s:'south',south:'south',ne:'northeast',nw:'northwest',se:'southeast',sw:'southwest',pkwy:'parkway',parkway:'parkway',st:'street',street:'street',dr:'drive',drive:'drive',rd:'road',road:'road',blvd:'boulevard',boulevard:'boulevard',ave:'avenue',avenue:'avenue',hwy:'highway',highway:'highway'};
+function wordsOf(s){return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').split(/\s+/).filter(w=>w&&!DROPW.has(w)).map(w=>ABBR[w]||w)}
+let SITEIX=[];
+function indexSites(){SITEIX=SITES.map(s=>{const [id,name,lat,lng,,,street='',city='',state='',zip='']=s;
+ return {id,name,lat,lon:+lng,street:street||'',city:city||'',state:state||'',zip:zip==null?'':String(zip),toks:new Set(wordsOf([name,street,city,state,zip].filter(Boolean).join(' ')))}})}
+function packHit(s,extra){return {id:s.id,name:s.name,lat:s.lat,lon:s.lon,street:s.street,city:s.city,state:s.state,zip:s.zip,rate:cheapRate(s.id),used:histFor(s.id).length,...extra}}
+function searchStations(q){const query=String(q||'').trim();if(query.length<2||!SITEIX.length)return [];
+ const words=wordsOf(query),idq=query.replace(/\s+/g,''),out=[];
+ for(const s of SITEIX){if(!(String(s.id)===idq||(words.length&&words.every(w=>s.toks.has(w)))))continue;out.push(packHit(s))}
  out.sort((a,b)=>(a.rate==null)-(b.rate==null)||((a.rate??0)-(b.rate??0))||a.name.localeCompare(b.name,'en',{sensitivity:'base'}));
  return out.slice(0,12)}
-function renderLastSug(q){const el=$('lasts');lastHits=searchStations(q);const query=String(q||'').trim();
- if(query.length<2){el.innerHTML='';return}
- if(!lastHits.length){el.innerHTML='<div class="hit">No Supercharger matches. Try a city name.</div>';return}
- const cheap=lastHits.find(h=>h.rate!=null);
- el.innerHTML=lastHits.map(h=>{const price=h.rate==null?'Price unknown':`<span class="cheap">Off-peak $${h.rate.toFixed(2)}/kWh</span>${cheap&&h.id===cheap.id&&lastHits.length>1?' · cheapest known':''}`;
-  return `<div class="hit" data-sid="${h.id}">${esc(h.name)}<small>${price}${h.used?' · charged here before':''}</small></div>`}).join('')}
+function nearbyStations(lat,lon){const out=[];
+ for(const s of SITEIX){const d=hav([lat,lon],[s.lat,s.lon]);if(d>5)continue;out.push(packHit(s,{dist:d}))}
+ out.sort((a,b)=>a.dist-b.dist||a.name.localeCompare(b.name,'en',{sensitivity:'base'}));return out.slice(0,12)}
+function addrLine(h){const city=[h.city,h.state].filter(Boolean).join(', '),tail=[city,h.zip].filter(Boolean).join(' '),line=[h.street,tail].filter(Boolean).join(', ');
+ if(!line||line.toLowerCase()===String(h.name||'').toLowerCase())return '';return line}
+function hitHtml(h,cheap,n,attr){const price=h.rate==null?'Price unknown':`<span class="cheap">Off-peak $${h.rate.toFixed(2)}/kWh</span>${cheap&&h.id===cheap.id&&n>1?' · cheapest known':''}`;
+ const addr=addrLine(h),dist=h.dist!=null?` · ${h.dist<0.1?'nearby':h.dist.toFixed(1)+' mi'}`:'';
+ return `<div class="hit" data-sid="${h.id}"${attr||''}>${esc(h.name)}${addr?`<small>${esc(addr)}</small>`:''}<small>${price}${h.used?' · charged here before':''}${dist}</small></div>`}
+const sugGen={};
+function lookupStations(key,q,done){const query=String(q||'').trim();const gen=sugGen[key]=(sugGen[key]||0)+1;clearTimeout(sugGen[key+'t']);
+ if(query.length<2){done([],{});return}
+ const hits=searchStations(query);if(hits.length){done(hits,{priced:true});return}
+ done([],{looking:true});
+ sugGen[key+'t']=setTimeout(async()=>{if(sugGen[key]!==gen)return;let near=[];
+  try{const g=await geocode(query);if(sugGen[key]!==gen)return;if(g&&g[0])near=nearbyStations(g[0].lat,g[0].lon)}catch{}
+  if(sugGen[key]!==gen)return;done(near,{})},700)}
+function paintHits(el,hits,meta,attr){if(meta.looking){el.innerHTML='<div class="hit">Looking up that address…</div>';return}
+ if(!hits.length){el.innerHTML='<div class="hit">No Supercharger matches. Try a city name.</div>';return}
+ const cheap=meta.priced?hits.find(h=>h.rate!=null):null;el.innerHTML=hits.map(h=>hitHtml(h,cheap,hits.length,attr)).join('')}
+function renderLastSug(q){const el=$('lasts'),query=String(q||'').trim();
+ if(query.length<2){lastHits=[];el.innerHTML='';return}
+ lookupStations('last',query,(hits,meta)=>{lastHits=hits;paintHits(el,hits,meta)})}
 function selectPin(p){if(!p||p.id==null||!p.name){clearPin();return}
  pinSel={id:+p.id,name:p.name,lat:+p.lat,lon:+p.lon};$('last').value=p.name;$('lasts').innerHTML='';
  const rate=p.rate!=null?+p.rate:cheapRate(pinSel.id);$('lastchip').hidden=false;
  $('lastchip').innerHTML=`<span><b>${esc(p.name)}</b>${rate!=null?` · off-peak $${(+rate).toFixed(2)}/kWh`:''}</span><button type="button" class="sm ghost" id="lastclr">Clear</button>`}
 function clearPin(){pinSel=null;$('last').value='';$('lasts').innerHTML='';$('lastchip').hidden=true;$('lastchip').innerHTML=''}
-function renderFirstSug(q){const el=$('firsts');firstHits=searchStations(q);const query=String(q||'').trim();
- if(query.length<2){el.innerHTML='';return}
- if(!firstHits.length){el.innerHTML='<div class="hit">No Supercharger matches. Try a city name.</div>';return}
- const cheap=firstHits.find(h=>h.rate!=null);
- el.innerHTML=firstHits.map(h=>{const price=h.rate==null?'Price unknown':`<span class="cheap">Off-peak $${h.rate.toFixed(2)}/kWh</span>${cheap&&h.id===cheap.id&&firstHits.length>1?' · cheapest known':''}`;
-  return `<div class="hit" data-sid="${h.id}">${esc(h.name)}<small>${price}${h.used?' · charged here before':''}</small></div>`}).join('')}
+function renderFirstSug(q){const el=$('firsts'),query=String(q||'').trim();
+ if(query.length<2){firstHits=[];el.innerHTML='';return}
+ lookupStations('first',query,(hits,meta)=>{firstHits=hits;paintHits(el,hits,meta)})}
 function selectFirst(p){if(!p||p.id==null||!p.name){clearFirst();return}
  firstSel={id:+p.id,name:p.name,lat:+p.lat,lon:+p.lon};$('first').value=p.name;$('firsts').innerHTML='';
  const rate=p.rate!=null?+p.rate:cheapRate(firstSel.id);$('firstchip').hidden=false;
@@ -161,7 +187,7 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
  const n=new Date();let dep=p.depart_hour===''?n.getHours()+n.getMinutes()/60:Planner.parseTime(p.depart_hour);if(dep==null||isNaN(dep))return {error:'Departure time not understood. Try 22:30 or 10:30 PM.',sites:[]};
  const direct=await osrmRoute([a,b]);
  const wants=[];
- const addWant=(p0,role)=>{if(!p0||p0.id==null)return;const raw=SITES.find(s=>s[0]==p0.id);if(!raw)return {missing:p0};wants.push({id:raw[0],name:raw[1],lat:raw[2],lon:raw[3],stalls:raw[4],kw:raw[5],role})};
+ const addWant=(p0,role)=>{if(!p0||p0.id==null)return;const raw=SITES.find(s=>s[0]==p0.id);if(!raw)return {missing:p0};wants.push({id:raw[0],name:raw[1],lat:raw[2],lon:raw[3],stalls:raw[4],kw:raw[5],street:raw[6]||'',city:raw[7]||'',state:raw[8]||'',zip:raw[9]==null?'':String(raw[9]),role})};
  const missF=p.first&&addWant(p.first,'first'),missL=p.pin&&addWant(p.pin,'last');
  if(missF&&missF.missing)return {error:`That Supercharger (#${missF.missing.id}) isn't in the station list anymore. Search again, or clear First stop.`,sites:[]};
  if(missL&&missL.missing)return {error:`That Supercharger (#${missL.missing.id}) isn't in the station list anymore. Search again, or clear Last stop.`,sites:[]};
@@ -187,20 +213,20 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
  const coords=route.coords,total=route.total,speed=route.speed,r={duration:route.duration},{pts,cum}=traceRoute(coords);
  let mnLa=1e9,mxLa=-1e9,mnLo=1e9,mxLo=-1e9;pts.forEach(([x,y])=>{mnLa=Math.min(mnLa,x);mxLa=Math.max(mxLa,x);mnLo=Math.min(mnLo,y);mxLo=Math.max(mxLo,y)});
  const prices=loadPrices(),near=[];
- for(const [id,name,lat,lng,stalls,kw] of SITES){if(!(mnLa-.1<lat&&lat<mxLa+.1&&mnLo-.1<lng&&lng<mxLo+.1))continue;
+ for(const [id,name,lat,lng,stalls,kw,street='',city='',state='',zip=''] of SITES){if(!(mnLa-.1<lat&&lat<mxLa+.1&&mnLo-.1<lng&&lng<mxLo+.1))continue;
   const k=Math.cos(lat*Math.PI/180);let bi=0,bd=1e18;pts.forEach((q,i)=>{const v=(q[0]-lat)**2+((q[1]-lng)*k)**2;if(v<bd){bd=v;bi=i}});
-  const off=hav(pts[bi],[lat,lng]);if(off<=5)near.push({id,name,lat,lon:lng,stalls,kw,mile:+(cum[bi]+off).toFixed(1),off:+off.toFixed(1),price:prices[id]||builtinPrice(id),open:openHrs(id),guess:guessHrs(id),used:histFor(id).length})}
+  const off=hav(pts[bi],[lat,lng]);if(off<=5)near.push({id,name,lat,lon:lng,stalls,kw,street:street||'',city:city||'',state:state||'',zip:zip==null?'':String(zip),mile:+(cum[bi]+off).toFixed(1),off:+off.toFixed(1),price:prices[id]||builtinPrice(id),open:openHrs(id),guess:guessHrs(id),used:histFor(id).length})}
  near.sort((x,y)=>x.mile-y.mile);
  let finish=null;if(p.finish){const cand=[];
-  for(const [id,name,lat,lng,stalls,kw] of SITES){const dd=hav([b.lat,b.lon],[lat,lng]);if(dd>10)continue;
-   const pr=prices[id]||builtinPrice(id),k=pr?pr.hourly.filter(x=>x!=null):[];cand.push({id,name,lat,lon:lng,stalls,kw,dd,price:pr,open:openHrs(id),guess:guessHrs(id),used:histFor(id).length,min:k.length?Math.min(...k):null})}
+  for(const [id,name,lat,lng,stalls,kw,street='',city='',state='',zip=''] of SITES){const dd=hav([b.lat,b.lon],[lat,lng]);if(dd>10)continue;
+   const pr=prices[id]||builtinPrice(id),k=pr?pr.hourly.filter(x=>x!=null):[];cand.push({id,name,lat,lon:lng,stalls,kw,street:street||'',city:city||'',state:state||'',zip:zip==null?'':String(zip),dd,price:pr,open:openHrs(id),guess:guessHrs(id),used:histFor(id).length,min:k.length?Math.min(...k):null})}
   if(!cand.length)return {route:coords,sites:near,error:'No Supercharger found within 10 miles of your destination. Turn off "Finish at a Supercharger".'};
   cand.sort((x,y)=>(!!y.used-!!x.used)||((x.min==null)-(y.min==null))||((x.min??0)-(y.min??0))||x.dd-y.dd);
   const f=cand[0],kk=Math.cos(f.lat*Math.PI/180);let bi=0,bd=1e18;pts.forEach((q,i)=>{const v=(q[0]-f.lat)**2+((q[1]-f.lon)*kk)**2;if(v<bd){bd=v;bi=i}});
   const off=hav(pts[bi],[f.lat,f.lon]);const {dd,min,...site}=f;site.mile=+(cum[bi]+off).toFixed(1);site.off=+off.toFixed(1);
   finish={site,to:+p.finish_to,toDest:dd*1.3}}
  const placePin=w=>{const pr=snapRoute(pts,cum,w.lat,w.lon),mile=+(pr.cum+pr.off).toFixed(1),off=+pr.off.toFixed(1);
-  const ps={id:w.id,name:w.name,lat:w.lat,lon:w.lon,stalls:w.stalls,kw:w.kw,mile,off,price:prices[w.id]||builtinPrice(w.id),open:openHrs(w.id),guess:guessHrs(w.id),used:histFor(w.id).length};
+  const ps={id:w.id,name:w.name,lat:w.lat,lon:w.lon,stalls:w.stalls,kw:w.kw,street:w.street||'',city:w.city||'',state:w.state||'',zip:w.zip||'',mile,off,price:prices[w.id]||builtinPrice(w.id),open:openHrs(w.id),guess:guessHrs(w.id),used:histFor(w.id).length};
   const ex=near.find(s=>s.id==ps.id);if(ex){ex.mile=mile;ex.off=off;Object.assign(ex,ps,ex.price?{price:ex.price}:{})}else near.push(ps);return ex||ps};
  for(const w of ordered)placePin(w);near.sort((x,y)=>x.mile-y.mile);
  const keep=new Set(ordered.map(w=>String(w.id)));
@@ -247,7 +273,7 @@ function renderPlan(r){const s=lastPick&&lastPick.s||{},d=lastPick&&lastPick.d||
  layer.clearLayers();if(r.route){const pl=L.polyline(r.route,{color:'#3e6ae1',weight:5}).addTo(layer);try{map.fitBounds(pl.getBounds(),{padding:[12,12]})}catch(e){}}
  const ids=new Set((r.stops||[]).map(x=>x.id));
  (r.sites||[]).forEach(x=>L.circleMarker([x.lat,x.lon],{radius:ids.has(x.id)?10:x.used?8:6,color:ids.has(x.id)?'#16a34a':x.used?'#7c3aed':'#e11d48',fillOpacity:.8})
-  .bindPopup(`<b>${esc(x.name)}</b><br>${badge(x.id)}${x.used?'<br>':''}${x.stalls} stalls · ${x.kw||'?'} kW · mile ${x.mile}<br>${x.price?'Prices entered '+esc(x.price.entered):'Price unknown'}`).addTo(layer));
+  .bindPopup(`<b>${esc(x.name)}</b>${addrLine(x)?`<br>${esc(addrLine(x))}`:''}<br>${badge(x.id)}${x.used?'<br>':''}${x.stalls} stalls · ${x.kw||'?'} kW · mile ${x.mile}<br>${x.price?'Prices entered '+esc(x.price.entered):'Price unknown'}`).addTo(layer));
  if(r.error||!r.stops){if(r.error)showMsg(r.error,true);$('sum').innerHTML='';$('out').innerHTML='';return}
  const nwOf=x=>x.stops.filter(t=>t.warn).length,nw=nwOf(r),dest=esc(($('d').value||'destination').split(',')[0]);
  const T=h=>`<b class="tm">${fh(h)}</b>`;
@@ -264,11 +290,11 @@ function renderPlan(r){const s=lastPick&&lastPick.s||{},d=lastPick&&lastPick.d||
  const altLeave=a=>a.eta+Planner.chargeHours(a.kwh,a.arrive_pct,a.target_pct,a.kw);
  const stationActs=(o,i,alts)=>{const list=(alts&&alts[i]||[]).filter(a=>a.id!=o.id&&!a.closed).slice(0,6);
   return `<div class="stopacts"><button type="button" class="sm" data-change="${o.id}">Change station</button><button type="button" class="sm ghost" data-remove="${o.id}">Remove stop</button></div><div class="chgbox" id="box${o.id}" hidden><input class="chgfind" data-find="${o.id}" placeholder="Search a replacement" autocomplete="off" enterkeyhint="search"><div class="sug" id="find${o.id}"></div>${list.length?list.map(a=>`<button type="button" class="sm ghost pickst" data-use="${a.id}" data-for="${o.id}" data-name="${esc(a.name)}" data-lat="${a.lat}" data-lon="${a.lon}">${esc(a.name)}</button>`).join(''):'<div class="muted">Search for a station. Nothing else on this leg is in range.</div>'}</div>`};
- const cards=(x,alts,edit)=>x.stops.map((o,i)=>`<div class="card"><div class="opt best"><b>${o.pinned?'📌 Last stop':o.firstStop?'📌 First stop':o.forced?'📌 Stop '+(i+1):'Stop '+(i+1)}: ${esc(o.name)}</b> (mile ${o.mile}, ${o.off} mi off route)<br>${o.used?badge(o.id)+'<br>':''}
+ const cards=(x,alts,edit)=>x.stops.map((o,i)=>`<div class="card"><div class="opt best"><b>${o.pinned?'📌 Last stop':o.firstStop?'📌 First stop':o.forced?'📌 Stop '+(i+1):'Stop '+(i+1)}: ${esc(o.name)}</b> (mile ${o.mile}, ${o.off} mi off route)<br>${addrLine(o)?`<span class="muted">${esc(addrLine(o))}</span><br>`:''}${o.used?badge(o.id)+'<br>':''}
  Arrive ${T(o.eta)} at ${o.arrive_pct}%<br>${edit?stopEditor(o):`Leave ${T(o.leave_abs!=null?o.leave_abs:o.eta_abs+o.charge_h)} with ${o.target_pct}%<br>`}<b>${o.kwh} kWh</b> · ${rateTxt(o)} · <b>$${o.cost.toFixed(2)}${o.rate_est?' (est.)':''}</b>
  ${o.pinned&&!(o.kwh>0)?'<div class="muted">No charge needed — battery already covers the destination with your minimum left.</div>':''}
  ${o.full_note?`<div class="muted">🔋 ${esc(o.full_note)}</div>`:''}${o.leg_warn?`<div class="warnb">⚠️ ${esc(o.leg_warn)}</div>`:''}${o.cap_note?`<div class="warnb">🔋 ${esc(o.cap_note)}</div>`:''}${o.warn?`<div class="warnb">⚠️ ${esc(o.warn)}</div>`:''}${o.open_note?`<div class="muted">🕗 ${esc(o.open_note)}</div>`:''}${congNote(o.id)}${o.price?`<div class="muted">Cheapest window: ${Planner.windows(o.price.hourly.map(v=>v??1e9))[1].join(', ')}</div>`:''}${btn(o)}${edit?stationActs(o,i,x.alts):''}</div>
- ${alts&&!o.pinned?`<details><summary>Other stations for this leg (${x.alts[i].length})</summary>${x.alts[i].filter(a=>a.id!=o.id).map(a=>`<div class="opt"><b>${esc(a.name)}</b> (mile ${a.mile}, ${a.off} mi off route)<br>${a.used?badge(a.id)+'<br>':''}
+ ${alts&&!o.pinned?`<details><summary>Other stations for this leg (${x.alts[i].length})</summary>${x.alts[i].filter(a=>a.id!=o.id).map(a=>`<div class="opt"><b>${esc(a.name)}</b> (mile ${a.mile}, ${a.off} mi off route)<br>${addrLine(a)?`<span class="muted">${esc(addrLine(a))}</span><br>`:''}${a.used?badge(a.id)+'<br>':''}
  Arrive ${T(a.eta)} at ${a.arrive_pct}% → ${a.target_pct}% · Leave ${T(altLeave(a))}<br>${a.kwh} kWh · ${rateTxt(a)} · $${a.cost.toFixed(2)}${a.rate_est?' (est.)':''}${a.closed_note?`<div class="warnb">🚫 ${esc(a.closed_note)}</div>`:''}${a.warn&&!a.closed?`<div class="warnb">⚠️ ${esc(a.warn)}</div>`:''}${congNote(a.id)}<br>${btn(a)}</div>`).join('')||'<div class="muted">No other stations in range.</div>'}</details>`:''}</div>`).join('');
  const tot=`<div class="card"><b>Trip total: est. $${r.total_cost.toFixed(2)}${r.has_est?' (includes estimates)':''}</b> · Arrive ${dest} ~${T(r.arrive_time)} with ~${r.arrive_pct}% battery left<div class="muted">Prices are estimates; confirm in the car before charging.</div></div>`;
  let oth='';if(r.other&&r.other.stops){const x=r.other,n2=nwOf(x),lbl=r.suggest&&x.dep===r.suggest.hour?`at ${fh(x.dep)} (best time)`:r.user_time?`at ${fh(x.dep)} (cheapest)`:$('dep').value.trim()?`at ${fh(x.dep)}`:`now (${fh(x.dep)})`;
@@ -363,9 +389,10 @@ $('out').addEventListener('click',e=>{const b=e.target.closest('button[data-id]'
  const box=hit.closest('.sug'),h=(box&&box._hits||[]).find(x=>x.id==hit.dataset.sid);if(!h)return;
  if(hit.closest('#adds'))addPinned(h);else swapStop(hit.dataset.for,h)});
 $('out').addEventListener('input',e=>{const f=e.target.closest('input[data-find], #addfind');if(!f)return;
- const hits=searchStations(f.value),box=f.id==='addfind'?$('adds'):$('find'+f.dataset.find);if(!box)return;box._hits=hits;
- const cheap=hits.find(h=>h.rate!=null);
- box.innerHTML=hits.map(h=>`<div class="hit" data-sid="${h.id}" data-for="${f.dataset.find||''}">${esc(h.name)}<small>${h.rate==null?'Price unknown':`<span class="cheap">Off-peak $${h.rate.toFixed(2)}/kWh</span>${cheap&&h.id===cheap.id&&hits.length>1?' · cheapest known':''}`}</small></div>`).join('')||'<div class="hit">No match.</div>'});
+ const box=f.id==='addfind'?$('adds'):$('find'+f.dataset.find);if(!box)return;
+ lookupStations(f.id||('find'+f.dataset.find),f.value,(hits,meta)=>{box._hits=hits;
+  if(String(f.value||'').trim().length<2){box.innerHTML='';return}
+  paintHits(box,hits,meta,` data-for="${f.dataset.find||''}"`)})});
 $('out').addEventListener('change',e=>{const inp=e.target.closest('input[data-chg]');if(inp)applyCharge(inp.dataset.chg,inp.value);
  const lv=e.target.closest('input[data-leave]');if(lv)applyLeave(lv.dataset.leave,lv.value)});
 $('sum').addEventListener('click',e=>{const b=e.target.closest('[data-use-hour]');if(b)useDeparture(+b.dataset.useHour)});

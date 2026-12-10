@@ -48,6 +48,10 @@ const openTxt=s=>s.open?`${fh(s.open[0])}–${fh(s.open[1])}`:''
 // charge unless the buffer needs more (then up to 100).
 function pinTarget(need,o,MX){if(!(need<=100))return null;const chg=Math.min(100,+o.chg||MX);let L=Math.max(need,Math.min(chg,MX));L=Math.min(100,Math.ceil(L-1e-9));return L>100?null:L}
 // near: [{id,name,mile,kw,price,...}] sorted by mile. o: {total,speed,rng,batt,kpm,buf,chg,dep,pin?}
+// Noel prefers 1091 N Bluff St (site 192). Other St. George, UT sites within 25 miles are
+// skipped when Bluff is already in reach, and remain available as alternates.
+const BLUFF=192;
+function otherStGeorge(s){return s&&+s.id!==BLUFF&&/^St\. George, UT\b/.test(s.name||'')}
 function optimize(near,o){if(o&&o.locks&&o.locks.length)return optimizeLocked(near,o);const {total,speed,rng,batt,buf,dep}=o,cap=rng*(o.kpm||.3),fin=o.finish||null,pin=o.pin||null,pool=fin?near.concat([fin.site]):near,pen=penaltyRate(pin?pool.concat([pin.site]):pool);
  const goal=pin?pin.site.mile:(fin?fin.site.mile:total);const st=near.filter(s=>s.mile>1&&s.mile<goal-1&&(!fin||s.id!==fin.site.id)&&(!pin||s.id!==pin.site.id));const N=st.length,LV=[];const MX=Math.min(100,o.max||90);for(let l=20;l<=MX;l+=10)LV.push(l);if(!LV.includes(MX))LV.push(MX);for(let l=MX+5;l<100;l+=5)LV.push(l);if(MX<100)LV.push(100);
  // state key: node index (-1 start) + depart level. Dijkstra on cost.
@@ -77,6 +81,7 @@ function optimize(near,o){if(o&&o.locks&&o.locks.length)return optimizeLocked(ne
    else{const s=fin.site,arr=x.soc-(s.mile-x.mile)/rng*100,eta=x.t+(s.mile-x.mile)/speed,r=rateAt(s,eta,pen),L=Math.max(fin.to,arr),kwh=(L-arr)/100*cap,c=kwh*r.rate,ch=chargeHours(kwh,arr,L,s.kw),t2=eta+ch,tt=t2+fin.toDest/speed;
     if(isOpen(s,eta,t2))push({node:'D',lvl:0,mile:total,t:tt,cost:x.cost+c,n:x.n+1,score:x.score-TIME_W*(x.t-dep)+c+(r.outside?OUT_W*kwh:0)+TIME_W*(tt-dep),par:{par:x,stop:{s,arr,L,kwh,eta,ch,r,c,final:true}},stop:null,soc:L-fin.toDest/rng*100})}}
   for(let j=(x.node===-1?0:x.node+1);j<N;j++){const s=st[j];if(s.mile>reach)break;if(s.mile<=x.mile+1)continue;
+   if(otherStGeorge(s)){const b=st.find(t=>+t.id===BLUFF);if(b&&Math.abs(b.mile-s.mile)<25&&b.mile<=reach)continue;}
    const arr=x.soc-(s.mile-x.mile)/rng*100,eta=x.t+(s.mile-x.mile)/speed,endMile=pin?pin.site.mile:total,need=buf+(endMile-s.mile)/rng*100,r=rateAt(s,eta,pen);
    const tg=new Set(LV.filter(l=>l>arr+2));if(need>arr+2&&need<=100)tg.add(Math.ceil(need));
    for(const L of tg){const kwh=(L-arr)/100*cap,c=kwh*r.rate,ch=chargeHours(kwh,arr,L,s.kw),t2=eta+ch;if(!isOpen(s,eta,t2))continue;const cost=x.cost+c,n=x.n+1,score=x.score-TIME_W*(x.t-dep)+c+(r.outside?OUT_W*kwh:0)+(r.est?EST_W*kwh:0)+STOP_PENALTY+STOP_HR*STOP_OVH+OVERCAP*Math.max(0,L-MX)+TIME_W*(t2-dep);
