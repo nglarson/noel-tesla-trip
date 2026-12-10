@@ -51,13 +51,14 @@
   {
    "date": "2026-10-05",
    "time": "02:27",
-   "label": "St. George, UT",
+   "label": "St. George, UT — 1091 N Bluff St, St. George UT 84770",
    "site_id": 192,
    "cost_usd": 13.35,
    "kwh": 58.057,
    "price_per_kwh": 0.23,
    "period": "off-peak",
-   "match_note": "Ambiguous: also S Pioneer Rd (11391) and S Convention Center Dr (6163); chose exact-name site 192"
+   "duration_min": 34,
+   "match_note": "1091 N Bluff St, St. George UT 84770 is supercharge.info site 192 (not S Pioneer Rd 11391 or S Convention Center Dr 6163). Kept this 2026-10-05 02:27 session; 34 min was added from the Tesla receipt. The receipt showed no date, so the date already on this row was kept."
   },
   {
    "date": "2026-10-05",
@@ -73,23 +74,26 @@
   {
    "date": "2026-10-04",
    "time": "22:03",
-   "label": "Orem, UT",
+   "label": "Orem, UT — 427 W University Pkwy, Orem UT 84058",
    "site_id": 7439,
    "cost_usd": 8.64,
    "kwh": 37.5854,
    "price_per_kwh": 0.23,
    "period": "off-peak",
-   "match_note": "Also 'Orem, UT - N 980 W' (10788); chose exact-name site 7439"
+   "duration_min": 34,
+   "match_note": "427 W University Pkwy, Orem UT 84058 is supercharge.info site 7439 (not N 980 W / 10788). Kept this 2026-10-04 22:03 session; 34 min was added from the Tesla receipt."
   },
   {
    "date": "2026-10-03",
    "time": "02:42",
-   "label": "Orem, UT - North 980 West",
+   "label": "Orem, UT - North — 895 N 980 W",
    "site_id": 10788,
    "cost_usd": 6.24,
    "kwh": 24.9766,
    "price_per_kwh": 0.25,
-   "period": "off-peak"
+   "period": "off-peak",
+   "duration_min": 25,
+   "match_note": "895 N 980 W, Orem UT 84057 is supercharge.info site 10788. Kept this 2026-10-03 02:42 session; 25 min was added from the Tesla receipt."
   },
   {
    "date": "2026-03-28",
@@ -194,7 +198,7 @@
    "source": "user: 11 PM-8 AM $0.28/kWh, 8 AM-11 PM $0.49/kWh"
   },
   "192": {
-   "name": "St. George, UT (1091 N Bluff St)",
+   "name": "St. George, UT — 1091 N Bluff St, St. George UT 84770",
    "bands": [
     [
      22,
