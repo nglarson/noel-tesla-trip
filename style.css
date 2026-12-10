@@ -19,13 +19,28 @@ dialog{border:0;border-radius:14px;width:min(94vw,460px);padding:14px;box-sizing
 
 .warnb{background:#fef3c7;color:#92400e;border-radius:6px;padding:6px;margin:6px 0;font-size:13px}.tip{background:#dbeafe;color:#1e3a8a;border-radius:6px;padding:6px;margin:6px 0;font-size:14px}details summary{cursor:pointer;color:#3e6ae1;padding:8px 0;font-size:14px}
 
-.tm{color:#1d4ed8;background:#dbeafe;border-radius:4px;padding:0 4px}.tip.big{font-size:15px;margin:0 0 8px}
+.tm{color:#1d4ed8;background:#dbeafe;border-radius:4px;padding:0 4px;white-space:nowrap}.tip.big{font-size:15px;margin:0 0 8px}
 
 label.chk{display:flex;align-items:center;gap:8px;margin-top:10px}label.chk input{width:auto;margin:0}
 
 .nav{margin:6px 0;display:flex;gap:10px;align-items:center}.nav a.car{background:#3e6ae1;color:#fff;padding:6px 12px;border-radius:8px;text-decoration:none;font-weight:600}.nav a.gm{font-size:.85em;color:#3e6ae1}.hint{margin:6px 4px}
 
 .trip{border-top:1px solid #333;padding:8px 0}.trip:first-child{border-top:0}.trip .sm{margin-right:6px}.sm.del{background:#dc2626}#save{margin-top:8px;background:#16a34a}
+.trip.on{background:#f0fdf4;border-radius:8px;padding:8px}
+.tacts{display:flex;gap:8px;margin-top:8px}.tacts button{flex:1;margin:0;padding:12px 10px;font-size:16px}
+.editbar{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;margin-bottom:8px;scroll-margin-top:12px}
+.editbar button{margin-top:8px}
+#lasts .hit{display:block;min-height:44px;padding:12px 10px;border-bottom:1px solid #eee;font-size:16px;line-height:1.3}
+#lasts .hit small{display:block;color:#666;font-size:13px;margin-top:2px}
+#lasts .hit .cheap{color:#15803d;font-weight:600}
+.pinchip{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#ecfdf5;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:15px}
+.pinchip button{width:auto;margin:0;padding:10px 12px;font-size:15px}
+#msg.warnb{font-size:14px}
+.bestleave .use-time{margin-top:8px}
+.chgrow{display:flex;align-items:center;gap:8px;margin:8px 0}
+.chgrow label{margin:0;flex:0 0 auto;font-size:15px;color:#111}
+.chgrow input{width:96px;flex:0 0 96px;min-height:44px;font-size:16px;padding:10px}
+.chgrow button.reset{flex:1;min-height:44px;margin:0;padding:10px 12px;font-size:16px}
 #rates .rgrp{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#444;margin:12px 0 2px}
 #rates .rgrp+.opt{border-top:0}
 #rates .opt{line-height:1.35}
