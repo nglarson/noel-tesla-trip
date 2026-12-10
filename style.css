@@ -37,6 +37,8 @@ label.chk{display:flex;align-items:center;gap:8px;margin-top:10px}label.chk inpu
 .pinchip button{width:auto;margin:0;padding:10px 12px;font-size:15px}
 #msg.warnb{font-size:14px}
 .bestleave .use-time{margin-top:8px}
+.leaverow{display:flex;align-items:center;gap:8px;margin-top:8px}.leaverow label{margin:0;flex:0 0 auto;font-size:15px;color:#111}
+.leaverow input{flex:1;min-width:0;min-height:44px;font-size:16px;padding:10px}.leaverow .battout{flex:0 0 auto;font-size:16px;white-space:nowrap}
 .chgrow{display:flex;align-items:center;gap:8px;margin:8px 0}
 .chgrow label{margin:0;flex:0 0 auto;font-size:15px;color:#111}
 .chgrow input{width:96px;flex:0 0 96px;min-height:44px;font-size:16px;padding:10px}
