@@ -14,6 +14,10 @@ button.ghost{background:#e5e7eb;color:#111}
 .opt{border-top:1px solid #eee;padding:8px 0;font-size:14px}.best{background:#eef7ee;border-radius:8px;padding:8px}
 .unk{color:#b45309;font-weight:600}.warn{font-size:12px;color:#a00}.muted{color:#666;font-size:12px}
 .sug{font-size:14px;background:#fff;border-radius:8px;box-shadow:0 2px 6px #0002}.sug div{padding:9px;border-bottom:1px solid #eee}
+.places{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.places button{width:auto;min-height:44px;margin:0;padding:10px 14px;font-size:16px}
+.places button.x{min-width:44px;padding:10px 12px}
+#ss .hit,#ds .hit{display:block;min-height:44px;padding:12px 10px;font-size:16px;line-height:1.35}
 dialog{border:0;border-radius:14px;width:min(94vw,460px);padding:14px;box-sizing:border-box}dialog::backdrop{background:#0006}
 .band{display:flex;gap:6px;align-items:center;margin-top:6px}.band select{flex:1}.band input{flex:1.2}.band .x{width:38px;margin:0;padding:8px;background:#dc2626}
 .err{color:#dc2626;font-size:13px}
@@ -38,7 +42,8 @@ label.chk{display:flex;align-items:center;gap:8px;margin-top:10px}label.chk inpu
 .pinchip{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#ecfdf5;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:15px}
 .pinchip button{width:auto;margin:0;padding:10px 12px;font-size:15px}
 #msg.warnb{font-size:14px}
-.bestleave .use-time{margin-top:8px}
+.bestleave .use-time{margin-top:8px;min-height:44px}
+#ideal{margin:8px 0 4px}
 .leaverow{display:flex;align-items:center;gap:8px;margin-top:8px}.leaverow label{margin:0;flex:0 0 auto;font-size:15px;color:#111}
 .leaverow input{flex:1;min-width:0;min-height:44px;font-size:16px;padding:10px}.leaverow .battout{flex:0 0 auto;font-size:16px;white-space:nowrap}
 .chgrow{display:flex;align-items:center;gap:8px;margin:8px 0}

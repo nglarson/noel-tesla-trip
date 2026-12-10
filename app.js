@@ -94,22 +94,58 @@ $('ref').onclick=async()=>{$('sinfo').textContent='Downloading…';try{
 // ---- Nominatim: 1 request/sec max, cached, no per-keystroke autocomplete (per usage policy)
 let lastGeo=0;const geoCache=LS.get('ttp_geo',{});
 const HOME=[34.42,-118.56]; // Valencia (Santa Clarita), CA: bias bare place names toward home
+function usFirst(g){const us=x=>/united states/i.test(x.name||'');return g.slice().sort((a,b)=>(us(b)?1:0)-(us(a)?1:0))}
 async function geocode(q){q=q.trim();const key='v2:'+q.toLowerCase();if(geoCache[key])return geoCache[key];
  let g=await geocode1(q);if(!/[,\d]/.test(q)){const dh=x=>hav(HOME,[x.lat,x.lon]);if(!g.some(x=>dh(x)<300)){try{g=(await geocode1(q+', CA')).concat(g)}catch{}}
   g=g.map((x,i)=>({x,i})).sort((a,b)=>(dh(a.x)<300?0:1)-(dh(b.x)<300?0:1)||(dh(a.x)<300&&dh(b.x)<300?dh(a.x)-dh(b.x):a.i-b.i)).map(o=>o.x).slice(0,5)}
- geoCache[key]=g;LS.set('ttp_geo',geoCache);return g}
+ g=usFirst(g).slice(0,5);geoCache[key]=g;LS.set('ttp_geo',geoCache);return g}
 async function geocode1(q){
  const w=1100-(Date.now()-lastGeo);if(w>0)await new Promise(r=>setTimeout(r,w));lastGeo=Date.now();
  const r=await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams({q,format:'json',limit:5,countrycodes:'us,ca,mx'}),{headers:{'Accept-Language':'en'}});
  if(!r.ok)throw 'Address search failed ('+r.status+')';
  return (await r.json()).map(x=>({name:x.display_name,lat:+x.lat,lon:+x.lon}))}
-const pick={},debT={};
-async function resolve(k){const v=$(k).value;if(pick[k]&&pick[k].q==v)return pick[k];const g=await geocode(v);
- if(!g.length)throw 'Address not found: '+v;showSug(k,g);return pick[k]={...g[0],q:v}}
-function showSug(k,g){const el=$(k+'s');el.innerHTML='';if(g.length<2)return;el.append('Not right? Tap:');
- g.slice(1).forEach(x=>{const d=document.createElement('div');d.textContent=x.name;d.onclick=()=>{pick[k]={...x,q:$(k).value};el.innerHTML='';go()};el.append(d)})}
-['s','d'].forEach(k=>$(k).addEventListener('input',()=>{clearTimeout(debT[k]);$(k+'s').innerHTML='';
- debT[k]=setTimeout(()=>{if($(k).value.trim().length>3)resolve(k).catch(()=>{})},1500)}));// debounced: one lookup after typing stops
+const pick={},debT={},sugGen={};
+function choosePlace(k,x){$(k).value=x.name;pick[k]={lat:+x.lat,lon:+x.lon,name:x.name,q:x.name};$(k+'s').innerHTML='';scheduleIdeal(400)}
+async function resolve(k){const v=$(k).value;if(pick[k]&&pick[k].q==v){$(k+'s').innerHTML='';return pick[k]}
+ const g=await geocode(v);if(!g.length)throw 'Address not found: '+v;choosePlace(k,g[0]);showAlt(k,g);return pick[k]}
+function showAlt(k,g){const el=$(k+'s'),rest=g.slice(1);el.innerHTML='';if(!rest.length)return;
+ const note=document.createElement('div');note.className='muted';note.textContent='Using the first match. Not right? Tap one:';el.append(note);
+ rest.forEach(x=>{const d=document.createElement('div');d.className='hit';d.textContent=x.name;d.onclick=()=>{choosePlace(k,x);go()};el.append(d)})}
+function showTypeahead(k,g){const el=$(k+'s');el.innerHTML='';
+ if(!g.length){el.innerHTML='<div class="hit">No address match.</div>';return}
+ g.forEach(x=>{const d=document.createElement('div');d.className='hit';d.textContent=x.name;d.onclick=()=>choosePlace(k,x);el.append(d)})}
+['s','d'].forEach(k=>$(k).addEventListener('input',()=>{if(pick[k]&&pick[k].q!==$(k).value)delete pick[k];scheduleIdeal(1600);
+ clearTimeout(debT[k]);$(k+'s').innerHTML='';const q=$(k).value.trim();if(q.length<4)return;
+ const gen=sugGen[k]=(sugGen[k]||0)+1;
+ debT[k]=setTimeout(async()=>{if(sugGen[k]!==gen)return;$(k+'s').innerHTML='<div class="muted">Searching addresses…</div>';
+  try{const g=await geocode(q);if(sugGen[k]!==gen||$(k).value.trim()!==q)return;if(pick[k]&&pick[k].q===$(k).value){$(k+'s').innerHTML='';return}showTypeahead(k,g)}
+  catch(e){if(sugGen[k]===gen)$(k+'s').innerHTML='<div class="hit">Address search failed.</div>'}},1200)}));// one lookup after typing stops; geocode1 also waits 1s
+// Saved places live only on this phone (ttp_places). Home fills Start on a new trip.
+const PLKEY='ttp_places';
+function loadPlaces(){const p=LS.get(PLKEY,{});return {home:p&&p.home&&p.home.name?p.home:null,saved:Array.isArray(p&&p.saved)?p.saved.filter(x=>x&&x.name&&x.label):[]}}
+function savePlaces(p){LS.set(PLKEY,{home:p.home||null,saved:p.saved||[]});renderPlaces()}
+function renderPlaces(){const p=loadPlaces();
+ ['s','d'].forEach(k=>{const el=$('places-'+k);if(!el)return;const bits=[];
+  if(p.home)bits.push(`<button type="button" class="sm place" data-useplace="home" data-for="${k}">Home</button><button type="button" class="sm ghost x" data-clearplace="home" aria-label="Clear Home">✕</button>`);
+  p.saved.forEach(pl=>bits.push(`<button type="button" class="sm place" data-useplace="${esc(pl.id)}" data-for="${k}">${esc(pl.label)}</button><button type="button" class="sm ghost x" data-clearplace="${esc(pl.id)}" aria-label="Remove ${esc(pl.label)}">✕</button>`));
+  bits.push(`<button type="button" class="sm ghost" data-sethome="${k}">Set as Home</button><button type="button" class="sm ghost" data-saveplace="${k}">Save place</button>`);
+  el.innerHTML=bits.join('')})}
+function applyPlace(k,pl){if(!pl)return;choosePlace(k,{name:pl.name,lat:+pl.lat,lon:+pl.lon})}
+function freshStart(){const h=loadPlaces().home;if(!h)return;applyPlace('s',h)}
+async function placeFromField(k){const v=$(k).value.trim();if(!v)throw 'Type an address first.';
+ if(pick[k]&&pick[k].q===$(k).value)return pick[k];const g=await geocode(v);if(!g.length)throw 'Address not found: '+v;choosePlace(k,g[0]);return pick[k]}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-useplace],[data-clearplace],[data-sethome],[data-saveplace]');if(!b)return;
+ const k=b.dataset.for,p=loadPlaces();
+ if(b.dataset.useplace){const pl=b.dataset.useplace==='home'?p.home:p.saved.find(x=>x.id===b.dataset.useplace);applyPlace(b.dataset.for,pl);return}
+ if(b.dataset.clearplace){const id=b.dataset.clearplace;
+  if(id==='home'){if(!confirm('Clear the saved Home address?'))return;p.home=null;savePlaces(p);showMsg('Home cleared on this phone.',false);return}
+  const pl=p.saved.find(x=>x.id===id);if(!pl||!confirm(`Remove saved place "${pl.label}"?`))return;p.saved=p.saved.filter(x=>x.id!==id);savePlaces(p);return}
+ if(b.dataset.sethome){try{const loc=await placeFromField(b.dataset.sethome);p.home={name:loc.name,lat:+loc.lat,lon:+loc.lon};savePlaces(p);showMsg('Home saved on this phone.',false)}catch(err){showMsg(String(err),true)}return}
+ if(b.dataset.saveplace){const label=(prompt('Name this place (for example Work or Orem)','')||'').trim();if(!label)return;
+  if(/^home$/i.test(label)){showMsg('Use Set as Home for your home address.',true);return}
+  if(p.saved.length>=6&&!p.saved.some(x=>x.label.toLowerCase()===label.toLowerCase())){showMsg('You can save up to 6 places besides Home.',true);return}
+  try{const loc=await placeFromField(b.dataset.saveplace);const row={id:p.saved.find(x=>x.label.toLowerCase()===label.toLowerCase())?.id||Date.now().toString(36),label:label.slice(0,24),name:loc.name,lat:+loc.lat,lon:+loc.lon};
+   p.saved=p.saved.filter(x=>x.label.toLowerCase()!==label.toLowerCase());p.saved.push(row);savePlaces(p);showMsg(label+' saved on this phone.',false)}catch(err){showMsg(String(err),true)}}});
 // ---- last-stop picker (local Supercharger search; known off-peak price first)
 let pinSel=null,firstSel=null,midPins=[],avoidIds=[],lastHits=[],firstHits=[],stopOverrides={};
 function locksFromOverrides(){return Object.entries(stopOverrides).map(([id,s])=>{if(!s)return null;if(s.mode==='leave'&&s.clock!=null)return {id:+id,leaveClock:+s.clock};if(s.pct!=null&&isFinite(+s.pct))return {id:+id,target:+s.pct};return null}).filter(Boolean)}
@@ -135,7 +171,6 @@ function addrLine(h){const city=[h.city,h.state].filter(Boolean).join(', '),tail
 function hitHtml(h,cheap,n,attr){const price=h.rate==null?'Price unknown':`<span class="cheap">Off-peak $${h.rate.toFixed(2)}/kWh</span>${cheap&&h.id===cheap.id&&n>1?' · cheapest known':''}`;
  const addr=addrLine(h),dist=h.dist!=null?` · ${h.dist<0.1?'nearby':h.dist.toFixed(1)+' mi'}`:'';
  return `<div class="hit" data-sid="${h.id}"${attr||''}>${esc(h.name)}${addr?`<small>${esc(addr)}</small>`:''}<small>${price}${h.used?' · charged here before':''}${dist}</small></div>`}
-const sugGen={};
 function lookupStations(key,q,done){const query=String(q||'').trim();const gen=sugGen[key]=(sugGen[key]||0)+1;clearTimeout(sugGen[key+'t']);
  if(query.length<2){done([],{});return}
  const hits=searchStations(query);if(hits.length){done(hits,{priced:true});return}
@@ -152,16 +187,16 @@ function renderLastSug(q){const el=$('lasts'),query=String(q||'').trim();
 function selectPin(p){if(!p||p.id==null||!p.name){clearPin();return}
  pinSel={id:+p.id,name:p.name,lat:+p.lat,lon:+p.lon};$('last').value=p.name;$('lasts').innerHTML='';
  const rate=p.rate!=null?+p.rate:cheapRate(pinSel.id);$('lastchip').hidden=false;
- $('lastchip').innerHTML=`<span><b>${esc(p.name)}</b>${rate!=null?` · off-peak $${(+rate).toFixed(2)}/kWh`:''}</span><button type="button" class="sm ghost" id="lastclr">Clear</button>`}
-function clearPin(){pinSel=null;$('last').value='';$('lasts').innerHTML='';$('lastchip').hidden=true;$('lastchip').innerHTML=''}
+ $('lastchip').innerHTML=`<span><b>${esc(p.name)}</b>${rate!=null?` · off-peak $${(+rate).toFixed(2)}/kWh`:''}</span><button type="button" class="sm ghost" id="lastclr">Clear</button>`;scheduleIdeal()}
+function clearPin(){pinSel=null;$('last').value='';$('lasts').innerHTML='';$('lastchip').hidden=true;$('lastchip').innerHTML='';scheduleIdeal()}
 function renderFirstSug(q){const el=$('firsts'),query=String(q||'').trim();
  if(query.length<2){firstHits=[];el.innerHTML='';return}
  lookupStations('first',query,(hits,meta)=>{firstHits=hits;paintHits(el,hits,meta)})}
 function selectFirst(p){if(!p||p.id==null||!p.name){clearFirst();return}
  firstSel={id:+p.id,name:p.name,lat:+p.lat,lon:+p.lon};$('first').value=p.name;$('firsts').innerHTML='';
  const rate=p.rate!=null?+p.rate:cheapRate(firstSel.id);$('firstchip').hidden=false;
- $('firstchip').innerHTML=`<span><b>${esc(p.name)}</b>${rate!=null?` · off-peak $${(+rate).toFixed(2)}/kWh`:''}</span><button type="button" class="sm ghost" id="firstclr">Clear</button>`}
-function clearFirst(){firstSel=null;$('first').value='';$('firsts').innerHTML='';$('firstchip').hidden=true;$('firstchip').innerHTML=''}
+ $('firstchip').innerHTML=`<span><b>${esc(p.name)}</b>${rate!=null?` · off-peak $${(+rate).toFixed(2)}/kWh`:''}</span><button type="button" class="sm ghost" id="firstclr">Clear</button>`;scheduleIdeal()}
+function clearFirst(){firstSel=null;$('first').value='';$('firsts').innerHTML='';$('firstchip').hidden=true;$('firstchip').innerHTML='';scheduleIdeal()}
 $('first').addEventListener('input',()=>{if(firstSel&&$('first').value!==firstSel.name){firstSel=null;$('firstchip').hidden=true;$('firstchip').innerHTML=''}renderFirstSug($('first').value)});
 $('first').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(firstHits[0])selectFirst(firstHits[0])}});
 $('firsts').addEventListener('click',e=>{const row=e.target.closest('[data-sid]');if(!row)return;const h=firstHits.find(x=>x.id==row.dataset.sid);if(h){selectFirst(h);$('first').blur()}});
@@ -368,17 +403,60 @@ function resetCharge(id){if(!last||!last.ctx)return;const prev=stopOverrides[Str
  if(res.error){if(prev)stopOverrides[String(id)]=prev;showMsg(res.error,true);renderPlan(last);return}
  last=res;planKey=formKey();showMsg('Reset that stop to automatic and replanned the rest.',false);renderPlan(last)}
 function useDeparture(hour){$('dep').value=fh(hour);go()}
+// Ideal leave time, computed as soon as both ends are known. Does not change a departure the user typed.
+let idealTimer=null,idealGen=0,idealInfo=null,idealChain=Promise.resolve();
+function showIdealBox(html){const el=$('ideal');if(!el)return;if(!html){el.hidden=true;el.innerHTML='';return}el.hidden=false;el.innerHTML=html}
+function hoursClose(a,b){const d=Math.abs(((a-b)%24+24)%24);return d<0.2||Math.abs(d-24)<0.2}
+function paintIdeal(info){if(!info){showIdealBox('');return}
+ const typed=$('dep').value.trim();let same=false;if(!info.any&&typed){const p=Planner.parseTime(typed);if(p!=null&&!isNaN(p))same=hoursClose(p,info.hour)}
+ const btn=info.any||same?'':`<button type="button" class="use-time" data-ideal-hour="${info.hour}">Use this time</button>`;
+ const note=!info.any&&typed&&!same?`<div class="muted">Your typed departure stays ${esc(typed)}.</div>`:'';
+ showIdealBox(`<div class="tip big bestleave"><b>Ideal start time: ${esc(info.leave)}</b> — est. $${(+info.cost).toFixed(2)}${btn}${note}</div>`)}
+function scheduleIdeal(delay){clearTimeout(idealTimer);const sv=$('s').value.trim(),dv=$('d').value.trim();
+ if(sv.length<2||dv.length<2){idealGen++;idealInfo=null;showIdealBox('');return}
+ idealTimer=setTimeout(()=>enqueueIdeal(runIdeal),delay==null?700:delay)}
+function enqueueIdeal(fn){idealChain=idealChain.then(fn).catch(()=>{})}
+function idealFromPlan(r){if(!r||r.error||!r.stops)return null;
+ if(!r.stops.length)return {hour:null,cost:r.total_cost||0,leave:'any time',any:true};
+ const hour=r.suggest&&r.suggest.hour!=null?r.suggest.hour:r.dep;
+ const cost=r.suggest&&r.suggest.cost!=null?r.suggest.cost:r.total_cost;
+ if(hour==null||cost==null)return null;return {hour,cost,leave:fh(hour)}}
+async function coordsFor(k,typed){if(pick[k]&&pick[k].q===$(k).value&&isFinite(+pick[k].lat))return pick[k];
+ const g=await geocode(typed);if(!g.length)return null;if($(k).value.trim()!==typed)return null;
+ pick[k]={...g[0],q:$(k).value};return pick[k]}
+let savedIdealsQueued=false;
+async function runIdeal(){const gen=++idealGen;const sv=$('s').value.trim(),dv=$('d').value.trim();
+ try{if(sv.length<2||dv.length<2){showIdealBox('');return}
+  showIdealBox('<div class="tip big bestleave">Finding best time…</div>');
+  if(!SITES.length)await loadSites();if(gen!==idealGen)return;
+  const start=await coordsFor('s',sv);if(gen!==idealGen)return;if(!start){idealInfo=null;showIdealBox('<div class="muted">No address match for the start.</div>');return}
+  const dest=await coordsFor('d',dv);if(gen!==idealGen)return;if(!dest){idealInfo=null;showIdealBox('<div class="muted">No address match for the destination.</div>');return}
+  const r=await plan({start,dest,range:$('rng').value,battery:$('bat').value,kwh_per_mile:$('kpm').value,buffer:$('buf').value,charge_to:$('to').value,max_charge:$('mx').value,finish:$('fin').checked,finish_to:$('finto').value,depart_hour:'',pin:pinSel,first:firstSel,mids:midPins,avoid:avoidIds});
+  if(gen!==idealGen)return;const info=idealFromPlan(r);
+  if(!info){idealInfo=null;showIdealBox(`<div class="muted">${esc(r&&r.error||'Could not find a best time to leave.')}</div>`);return}
+  idealInfo=info;paintIdeal(info)}catch(e){if(gen===idealGen){idealInfo=null;showIdealBox(`<div class="muted">${esc(e)}</div>`)}}
+ finally{if(!savedIdealsQueued){savedIdealsQueued=true;enqueueIdeal(fillMissingIdeals)}}}
+async function idealForSaved(rec){const v=rec.inputs||{};let start=rec.geo&&rec.geo.s,dest=rec.geo&&rec.geo.d;
+ if(!start&&v.s){const g=await geocode(v.s);start=g[0]}if(!dest&&v.d){const g=await geocode(v.d);dest=g[0]}
+ if(!start||!dest)return null;
+ const r=await plan({start,dest,range:v.rng,battery:v.bat,kwh_per_mile:v.kpm,buffer:v.buf,charge_to:v.to,max_charge:v.mx,finish:!!v.fin,finish_to:v.finto,depart_hour:'',pin:v.last_stop,first:v.first_stop,mids:v.mid_stops||[],avoid:v.avoid_stops||[],locks:locksFromSaved(v)});
+ return idealFromPlan(r)}
+async function fillMissingIdeals(){const pending=loadTrips().filter(x=>x&&x.summary&&!x.summary.ideal_checked&&((x.geo&&x.geo.s&&x.geo.d)||(x.inputs&&x.inputs.s&&x.inputs.d)));
+ for(const x of pending){const got=await idealForSaved(x);const cur=loadTrips(),i=cur.findIndex(y=>y.id===x.id);if(i<0)continue;
+  const summary={...(cur[i].summary||{}),ideal_checked:true};if(got){summary.ideal_leave=got.leave;summary.ideal_cost=+got.cost.toFixed(2)}
+  cur[i]={...cur[i],summary};LS.set('ttp_trips',cur);renderTrips()}}
+if($('ideal'))$('ideal').addEventListener('click',e=>{const b=e.target.closest('[data-ideal-hour]');if(!b)return;$('dep').value=fh(+b.dataset.idealHour);if(idealInfo)paintIdeal(idealInfo)});
 function siteRec(p){return {id:+p.id,name:p.name,lat:+p.lat,lon:+p.lon}}
 function swapStop(oldId,site){const rec=siteRec(site);oldId=+oldId;if(rec.id===oldId)return;
  avoidIds=avoidIds.filter(id=>id!=rec.id);
  if(firstSel&&firstSel.id==oldId){firstSel=rec;selectFirst({...rec,rate:cheapRate(rec.id)})}
  else if(pinSel&&pinSel.id==oldId){pinSel=rec;selectPin({...rec,rate:cheapRate(rec.id)})}
  else{midPins=midPins.filter(p=>p.id!=oldId&&p.id!=rec.id);midPins.push(rec)}
- if(!avoidIds.includes(oldId))avoidIds.push(oldId);go()}
-function removeStop(id){id=+id;if(firstSel&&firstSel.id==id)clearFirst();if(pinSel&&pinSel.id==id)clearPin();midPins=midPins.filter(p=>p.id!=id);if(!avoidIds.includes(id))avoidIds.push(id);go()}
+ if(!avoidIds.includes(oldId))avoidIds.push(oldId);scheduleIdeal();go()}
+function removeStop(id){id=+id;if(firstSel&&firstSel.id==id)clearFirst();if(pinSel&&pinSel.id==id)clearPin();midPins=midPins.filter(p=>p.id!=id);if(!avoidIds.includes(id))avoidIds.push(id);scheduleIdeal();go()}
 function addPinned(site){const rec=siteRec(site);avoidIds=avoidIds.filter(id=>id!=rec.id);
  if((firstSel&&firstSel.id==rec.id)||(pinSel&&pinSel.id==rec.id)||midPins.some(p=>p.id==rec.id)){showMsg(rec.name+' is already pinned.',false);return}
- midPins.push(rec);go()}
+ midPins.push(rec);scheduleIdeal();go()}
 $('out').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b&&!b.dataset.change&&!b.dataset.remove&&!b.dataset.use)openPrice(+b.dataset.id,b.dataset.name);
  const r=e.target.closest('button[data-reset]');if(r){resetCharge(r.dataset.reset);return}
  const ch=e.target.closest('button[data-change]');if(ch){const box=$('box'+ch.dataset.change);if(box)box.hidden=!box.hidden;return}
@@ -439,10 +517,11 @@ function readInputs(){const o={};FIELDS.forEach(k=>o[k]=$(k).value);CHK.forEach(
 function formKey(){return JSON.stringify(readInputs())}
 const freshPlan=()=>!!(planKey&&planKey===formKey()&&last&&last.stops);
 const geoOf=k=>{const p=pick[k];return p&&p.q==$(k).value?{lat:p.lat,lon:p.lon,name:p.name}:null};
-function tripSummary(old){if(freshPlan())return {saved:new Date().toISOString(),stops:last.stops.map(x=>x.name),total:last.total_cost??null,leave:last.dep!=null?fh(last.dep):null};
- if(old&&old.summary)return {...old.summary,saved:new Date().toISOString()};
- if(last&&last.stops)return {saved:new Date().toISOString(),stops:last.stops.map(x=>x.name),total:last.total_cost??null,leave:last.dep!=null?fh(last.dep):null};
- return {saved:new Date().toISOString(),stops:[],total:null,leave:null}}
+function withIdeal(base){if(idealInfo&&idealInfo.leave){base.ideal_leave=idealInfo.leave;base.ideal_cost=idealInfo.cost;base.ideal_checked=true}return base}
+function tripSummary(old){let base;if(freshPlan())base={saved:new Date().toISOString(),stops:last.stops.map(x=>x.name),total:last.total_cost??null,leave:last.dep!=null?fh(last.dep):null};
+ else if(old&&old.summary)base={...old.summary,saved:new Date().toISOString()};
+ else if(last&&last.stops)base={saved:new Date().toISOString(),stops:last.stops.map(x=>x.name),total:last.total_cost??null,leave:last.dep!=null?fh(last.dep):null};
+ else base={saved:new Date().toISOString(),stops:[],total:null,leave:null};return withIdeal(base)}
 function tripRecord(name,old){return {id:old?.id||Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,inputs:readInputs(),
  geo:{s:geoOf('s'),d:geoOf('d')},summary:tripSummary(old),created:old?.created||new Date().toISOString()}}
 const defName=()=>`${($('s').value||'Start').split(',')[0].trim()} → ${($('d').value||'Destination').split(',')[0].trim()}`;
@@ -457,16 +536,16 @@ function fillTrip(id){const x=loadTrips().find(y=>y.id==id);if(!x)return null;co
  avoidIds=Array.isArray(v.avoid_stops)?v.avoid_stops.map(Number).filter(n=>isFinite(n)):[];
  stopOverrides={};if(Array.isArray(v.charge_overrides))v.charge_overrides.forEach(c=>{if(c&&c.id!=null&&isFinite(+c.pct)&&+c.pct>=1&&+c.pct<=100)stopOverrides[String(c.id)]={mode:'pct',pct:Math.round(+c.pct)}});
  if(Array.isArray(v.leave_overrides))v.leave_overrides.forEach(c=>{const clock=c&&c.leave!=null?Planner.parseTime(c.leave):null;if(c&&c.id!=null&&clock!=null&&!isNaN(clock))stopOverrides[String(c.id)]={mode:'leave',clock}});
- return x}
+ scheduleIdeal(400);return x}
 function startEdit(id){const x=fillTrip(id);if(!x)return;editingId=id;$('tname').value=x.name||'';$('editbar').hidden=false;
  last=null;planKey=null;$('save').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';
  showMsg('Opened in the form. Change anything, tap Plan trip, then Save changes.',false);renderTrips();
  if($('editbar').scrollIntoView)$('editbar').scrollIntoView({block:'start'})}
-function stopEdit(){editingId=null;$('editbar').hidden=true;writeCar(savedCar());showMsg('Stopped editing. Save trip will create a new one.',false);$('save').hidden=!(last&&last.stops);renderTrips()}
+function stopEdit(){editingId=null;$('editbar').hidden=true;writeCar(savedCar());freshStart();showMsg('Stopped editing. Save trip will create a new one.',false);$('save').hidden=!(last&&last.stops);renderTrips()}
 let flashId=null,flashWord='',flashSet=new Set();
 function formatWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(+d))return String(iso).slice(0,16).replace('T',' ');
  return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
-function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());renderTrips();
+function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());freshStart();renderTrips();
  const sc=$('tripsc');if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'})}
 function saveChanges(){if(!editingId)return;const t=loadTrips(),i=t.findIndex(x=>x.id==editingId);
  if(i<0){showMsg('That saved trip is no longer on this phone. Use Save as new trip.',true);return}
@@ -478,7 +557,9 @@ function renderTrips(){const t=loadTrips(),el=$('trips');$('tcount').textContent
  if(!t.length){el.innerHTML='<div class="muted">No saved trips yet. Plan a trip, then tap Save trip.</div>';return}
  el.innerHTML=t.map(x=>{const s=x.summary||{};const pin=x.inputs&&x.inputs.last_stop&&x.inputs.last_stop.name;const first=x.inputs&&x.inputs.first_stop&&x.inputs.first_stop.name;
   const badge=(x.id===flashId||flashSet.has(x.id))?`<span class="flash">${esc(flashWord)}</span> `:'';
-  return `<div class="trip${x.id===editingId?' on':''}${(x.id===flashId||flashSet.has(x.id))?' flashrow':''}" data-trip="${x.id}"><b>${esc(x.name)}</b><div class="muted">${badge}${s.leave?'Leave '+esc(s.leave)+' · ':''}${s.total!=null?'est. $'+(+s.total).toFixed(2)+' · ':''}${(s.stops||[]).length} stop(s)${(s.stops||[]).length?': '+esc(s.stops.map(n=>n.split(',')[0]).join(' → ')):''}${first?`<br>First stop: ${esc(first)}`:''}${pin?`<br>Last stop: ${esc(pin)}`:''}<br>${esc(formatWhen(s.saved))}</div>
+  const from=(x.geo&&x.geo.s&&x.geo.s.name)||(x.inputs&&x.inputs.s)||'',to=(x.geo&&x.geo.d&&x.geo.d.name)||(x.inputs&&x.inputs.d)||'';
+  const ideal=s.ideal_leave?`<br>Ideal start: ${esc(s.ideal_leave)}${s.ideal_cost!=null?' · est. $'+(+s.ideal_cost).toFixed(2):''}`:'';
+  return `<div class="trip${x.id===editingId?' on':''}${(x.id===flashId||flashSet.has(x.id))?' flashrow':''}" data-trip="${x.id}"><b>${esc(x.name)}</b><div class="muted">${badge}${from||to?esc(from||'Start')+' → '+esc(to||'Destination')+'<br>':''}${s.leave?'Leave '+esc(s.leave)+' · ':''}${s.total!=null?'est. $'+(+s.total).toFixed(2)+' · ':''}${(s.stops||[]).length} stop(s)${(s.stops||[]).length?': '+esc(s.stops.map(n=>n.split(',')[0]).join(' → ')):''}${first?`<br>First stop: ${esc(first)}`:''}${pin?`<br>Last stop: ${esc(pin)}`:''}${ideal}<br>${esc(formatWhen(s.saved))}</div>
   <div class="tacts"><button type="button" class="sm" data-t="edit" data-tid="${x.id}">Edit</button><button type="button" class="sm del" data-t="del" data-tid="${x.id}">Delete</button></div></div>`}).join('')}
 $('trips').addEventListener('click',e=>{const b=e.target.closest('button[data-tid]');if(!b)return;const id=b.dataset.tid,x=loadTrips().find(y=>y.id==id);if(!x)return;
  if(b.dataset.t=='edit')startEdit(id);
@@ -486,7 +567,7 @@ $('trips').addEventListener('click',e=>{const b=e.target.closest('button[data-ti
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;
  if(b.dataset.act==='save')saveChanges();else if(b.dataset.act==='saveas')saveAsNew();else if(b.dataset.act==='cancel')stopEdit()});
 $('save').onclick=()=>{if(editingId){saveChanges();return}const n=prompt('Name this trip',defName());if(n===null)return;const rec=saveTrip(n);collapseAfterSave(rec.id,'Saved')};
-$('rev').onclick=()=>{const a=$('s').value;$('s').value=$('d').value;$('d').value=a;const ps=pick.s;pick.s=pick.d;pick.d=ps;['s','d'].forEach(k=>{if(!pick[k])delete pick[k];$(k+'s').innerHTML=''})};
+$('rev').onclick=()=>{const a=$('s').value;$('s').value=$('d').value;$('d').value=a;const ps=pick.s;pick.s=pick.d;pick.d=ps;['s','d'].forEach(k=>{if(!pick[k])delete pick[k];$(k+'s').innerHTML=''});scheduleIdeal(400)};
 const FACTORY={rng:'300',bat:'90',kpm:'0.30',buf:'10',to:'80',mx:'90',finto:'80',fin:false};
 const CAR_NUM=['rng','bat','kpm','buf','to','mx','finto'];
 let carLock=false;
@@ -494,7 +575,7 @@ function readCar(){const o={};CAR_NUM.forEach(k=>o[k]=$(k).value);o.fin=!!$('fin
 function writeCar(d){carLock=true;CAR_NUM.forEach(k=>{if(d&&d[k]!=null)$(k).value=d[k]});if(d&&d.fin!=null)$('fin').checked=!!d.fin;finUI();carLock=false}
 function savedCar(){const d=LS.get('ttp_defaults',null);return d&&typeof d==='object'?d:FACTORY}
 function showDef(text){$('defmsg').textContent=text;$('defnote').hidden=false}
-function persistCar(){if(carLock)return;LS.set('ttp_defaults',readCar());showDef('Saved as default')}
+function persistCar(){if(carLock)return;LS.set('ttp_defaults',readCar());showDef('Saved as default');scheduleIdeal()}
 function locksFromSaved(v){const map={};v=v||{};
  if(Array.isArray(v.charge_overrides))v.charge_overrides.forEach(c=>{if(c&&c.id!=null&&isFinite(+c.pct)&&+c.pct>=1&&+c.pct<=100)map[c.id]={id:+c.id,target:Math.round(+c.pct)}});
  if(Array.isArray(v.leave_overrides))v.leave_overrides.forEach(c=>{const clock=c&&c.leave!=null?Planner.parseTime(c.leave):NaN;if(c&&c.id!=null&&clock!=null&&!isNaN(clock))map[c.id]={id:+c.id,leaveClock:clock}});
@@ -532,5 +613,6 @@ $('applylist').addEventListener('change',e=>{if(!e.target.classList.contains('ap
 $('applygo').onclick=()=>{const ids=[...document.querySelectorAll('.applyone')].filter(c=>c.checked).map(c=>c.value);
  if(!ids.length){$('applymsg').textContent='Choose at least one saved trip.';return}applyToTrips(ids)};
 writeCar(savedCar());
-renderTrips();
+renderPlaces();if(!P.get('s'))freshStart();
+renderTrips();scheduleIdeal(500);
 applyPricePush();showCount();loadHist();loadSites().then(()=>{if(P.get('auto'))go()});
