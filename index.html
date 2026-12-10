@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-title" content="Trip Planner"><meta name="theme-color" content="#171a20">
 <link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="leaflet/leaflet.css"><link rel="stylesheet" href="style.css">
-</head><body><header>⚡ Tesla Trip Planner</header><div class="wrap">
+</head><body><header><div>⚡ Tesla Trip Planner</div><div class="by">Powered by <a href="https://supercharge.info" target="_blank" rel="noopener">supercharge.info</a>, <a href="https://www.openstreetmap.org" target="_blank" rel="noopener">OpenStreetMap</a>, <a href="https://nominatim.openstreetmap.org" target="_blank" rel="noopener">Nominatim</a>, <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>, <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub Pages</a></div></header><div class="wrap">
 <div class="card" id="tripsc"><b>Saved trips</b> <span id="tcount" class="muted"></span><div id="trips"></div></div>
 <div class="card">
 <div id="editbar" class="editbar" hidden>
@@ -36,6 +36,9 @@
 <div><label>Min. battery at each stop %</label><input id="buf" type="number" value="10"></div>
 <div><label>Charge to %</label><input id="to" type="number" value="80"></div></div>
 <label>Max charge at stops %</label><input id="mx" type="number" value="90" min="50" max="100">
+<div id="defnote" class="defnote" hidden><span id="defmsg">Saved as default</span>
+<button type="button" class="sm" id="applyopen">Apply to saved trips</button></div>
+<button type="button" class="sm ghost" id="resetdefs">Reset to factory defaults</button>
 <label class="chk"><input type="checkbox" id="fin"> Finish at a Supercharger near my destination</label>
 <div id="finrow"><label>Charge there to %</label><input id="finto" type="number" value="80" min="10" max="100"></div>
 <label>Departure time (e.g. 10:30 PM or 22:30, blank = now)</label><input id="dep" type="text" inputmode="text" placeholder="now">
@@ -52,6 +55,15 @@
 <p class="warn">All prices are estimates you entered, shown with the date entered. Confirm the price in the car or Tesla app before charging.</p>
 <p class="muted">Search © OpenStreetMap / Nominatim · Routing: OSRM demo server · Sites: supercharge.info</p>
 </div>
+<dialog id="applydlg"><form id="applyform">
+<b>Apply to saved trips</b>
+<div class="muted">New trips already use these settings. Choose which saved trips should switch to them. Each one you pick is updated and replanned.</div>
+<label class="chk" id="applyallrow"><input type="checkbox" id="applyall"> Select all</label>
+<div id="applylist"></div>
+<div id="applymsg" class="muted"></div>
+<button type="button" id="applygo">Apply</button>
+<button type="button" class="ghost" id="applycancel">Not now</button>
+</form></dialog>
 <dialog id="dlg"><form method="dialog" id="pf"><b id="pname"></b><div class="muted">Enter the 24-hour rates from the Tesla app ($/kWh). Bands must cover all 24 hours.</div>
 <div id="bands"></div><button type="button" class="sm" id="addb">+ Add time band</button>
 <div id="perr" class="err"></div>
