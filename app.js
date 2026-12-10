@@ -104,9 +104,9 @@ function showSug(k,g){const el=$(k+'s');el.innerHTML='';if(g.length<2)return;el.
 ['s','d'].forEach(k=>$(k).addEventListener('input',()=>{clearTimeout(debT[k]);$(k+'s').innerHTML='';
  debT[k]=setTimeout(()=>{if($(k).value.trim().length>3)resolve(k).catch(()=>{})},1500)}));// debounced: one lookup after typing stops
 // ---- last-stop picker (local Supercharger search; known off-peak price first)
-let pinSel=null,lastHits=[],chargeOverrides={};
-function locksFromOverrides(){return Object.entries(chargeOverrides).filter(([,v])=>v!=null&&isFinite(+v)).map(([id,pct])=>({id:+id,target:+pct}))}
-function tagOverrides(stops){if(!stops)return;for(const s of stops){const p=chargeOverrides[String(s.id)];if(p!=null){s.override=true;if(s.override_pct==null)s.override_pct=p}}}
+let pinSel=null,lastHits=[],stopOverrides={};
+function locksFromOverrides(){return Object.entries(stopOverrides).map(([id,s])=>{if(!s)return null;if(s.mode==='leave'&&s.clock!=null)return {id:+id,leaveClock:+s.clock};if(s.pct!=null&&isFinite(+s.pct))return {id:+id,target:+s.pct};return null}).filter(Boolean)}
+function tagOverrides(stops){if(!stops)return;for(const s of stops){const o=stopOverrides[String(s.id)];if(!o)continue;s.override=true;if(o.mode==='pct')s.override_pct=o.pct;if(o.mode==='leave')s.leave_clock=o.clock}}
 function cheapRate(id){const p=loadPrices()[id]||builtinPrice(id);if(!p||!Array.isArray(p.hourly))return null;const k=p.hourly.filter(x=>x!=null&&isFinite(+x));return k.length?Math.min(...k):null}
 function searchStations(q){q=String(q||'').trim().toLowerCase();if(q.length<2||!SITES.length)return [];
  const words=q.split(/\s+/).filter(Boolean),out=[];
@@ -199,8 +199,9 @@ function departureBanner(r){const off=n=>n?`${n} stop${n===1?'':'s'} outside off
   return `<div class="tip big bestleave"><b>Best time to leave: ${fh(s.hour)}</b>, ${off(s.warns)}${save}.${btn}</div>`}
  const n=(r.stops||[]).filter(t=>t.warn).length;
  return `<div class="tip big bestleave"><b>Best time to leave: ${fh(r.dep)}</b>, ${off(n)}. This is already the cheapest time to leave.</div>`}
-function chargeEditor(o){const v=o.override_pct!=null?o.override_pct:o.target_pct;
- return `<div class="chgrow"><label for="chg${o.id}">Charge to %</label><input id="chg${o.id}" data-chg="${o.id}" data-prev="${v}" type="number" inputmode="numeric" min="1" max="100" step="1" enterkeyhint="done" value="${v}" aria-label="Charge to percent">${o.override?`<button type="button" class="sm ghost reset" data-reset="${o.id}">Reset</button>`:''}</div>`}
+function stopEditor(o){const pct=o.target_pct,leave=fh(o.leave_clock!=null?o.leave_clock:(o.leave_abs!=null?o.leave_abs:o.eta_abs+o.charge_h));
+ return `<div class="leaverow"><label for="lv${o.id}">Leave</label><input id="lv${o.id}" data-leave="${o.id}" data-prev="${esc(leave)}" type="text" inputmode="text" enterkeyhint="done" autocomplete="off" value="${esc(leave)}" aria-label="Leave time"><span class="battout">with <b>${pct}%</b></span></div>
+ <div class="chgrow"><label for="chg${o.id}">Charge to %</label><input id="chg${o.id}" data-chg="${o.id}" data-prev="${pct}" type="number" inputmode="numeric" min="1" max="100" step="1" enterkeyhint="done" value="${pct}" aria-label="Charge to percent">${o.override?`<button type="button" class="sm ghost reset" data-reset="${o.id}">Reset</button>`:''}</div>`}
 function renderPlan(r){const s=lastPick&&lastPick.s||{},d=lastPick&&lastPick.d||{};
  layer.clearLayers();if(r.route){const pl=L.polyline(r.route,{color:'#3e6ae1',weight:5}).addTo(layer);try{map.fitBounds(pl.getBounds(),{padding:[12,12]})}catch(e){}}
  const ids=new Set((r.stops||[]).map(x=>x.id));
@@ -214,16 +215,16 @@ function renderPlan(r){const s=lastPick&&lastPick.s||{},d=lastPick&&lastPick.d||
  $('sum').innerHTML=`<div class="card">${departureBanner(r)}${summ(r)}
  ${nw?`<div class="warnb">⚠️ ${nw} stop(s) arrive outside off-peak hours.</div>`:''}
  ${r.has_est?`<div class="muted">* Includes estimates for stations with unknown prices ($${r.penalty.toFixed(2)}/kWh = your average + 20%).</div>`:''}
- <div class="muted">Change Charge to % on a stop to replan the rest of the trip. Reset returns that stop to the automatic amount.</div>
+ <div class="muted">Leave time and Charge to % set the same stop. The last one you edit wins. Reset returns that stop to automatic.</div>
  <div class="muted">${r.sites.length} Superchargers within 5 mi of route. Green = planned stop · Purple = you've charged there.</div></div>`;
- const rateTxt=o=>o.rate_est?`<span class="unk">~$${o.rate.toFixed(2)}/kWh (estimate)</span>`:o.rate_outside?`<span class="unk">≥$${o.rate.toFixed(2)}/kWh (your off-peak rate; likely higher now)</span>`:`$${o.rate.toFixed(2)}/kWh`;
+ const rateTxt=o=>o.bands&&o.bands.length>1?o.bands.map(b=>`$${b.rate.toFixed(2)}/kWh`).join(' then '):o.rate_est?`<span class="unk">~$${o.rate.toFixed(2)}/kWh (estimate)</span>`:o.rate_outside?`<span class="unk">≥$${o.rate.toFixed(2)}/kWh (your off-peak rate; likely higher now)</span>`:`$${o.rate.toFixed(2)}/kWh`;
  const nav=o=>`<div class="nav"><a class="car" href="${appleURL(o.lat,o.lon,o.name+' Tesla Supercharger')}" target="_blank" rel="noopener">🚗 Send to car</a> <a class="gm" href="${gmURL(o.lat,o.lon)}" target="_blank" rel="noopener">Google Maps</a></div>`;
  const btn=o=>nav(o)+`<button class="sm" data-id="${o.id}" data-name="${esc(o.name)}">${o.price&&!o.price.builtin?'Edit':'Add'} prices</button>`;
  const altLeave=a=>a.eta+Planner.chargeHours(a.kwh,a.arrive_pct,a.target_pct,a.kw);
  const cards=(x,alts,edit)=>x.stops.map((o,i)=>`<div class="card"><div class="opt best"><b>${o.pinned?'📌 Last stop':o.final?'🏁 Final stop':'Stop '+(i+1)}: ${esc(o.name)}</b> (mile ${o.mile}, ${o.off} mi off route)<br>${o.used?badge(o.id)+'<br>':''}
- Arrive ${T(o.eta)} at ${o.arrive_pct}% · ~${Math.round(o.charge_h*60)} min · Leave ${T(o.eta_abs+o.charge_h)}<br>${edit?chargeEditor(o):`Charge to ${o.target_pct}%<br>`}<b>${o.kwh} kWh</b> · ${rateTxt(o)} · <b>$${o.cost.toFixed(2)}${o.rate_est?' (est.)':''}</b>
+ Arrive ${T(o.eta)} at ${o.arrive_pct}%<br>${edit?stopEditor(o):`Leave ${T(o.leave_abs!=null?o.leave_abs:o.eta_abs+o.charge_h)} with ${o.target_pct}%<br>`}<b>${o.kwh} kWh</b> · ${rateTxt(o)} · <b>$${o.cost.toFixed(2)}${o.rate_est?' (est.)':''}</b>
  ${o.pinned&&!(o.kwh>0)?'<div class="muted">No charge needed — battery already covers the destination with your minimum left.</div>':''}
- ${o.leg_warn?`<div class="warnb">⚠️ ${esc(o.leg_warn)}</div>`:''}${o.cap_note?`<div class="warnb">🔋 ${esc(o.cap_note)}</div>`:''}${o.warn?`<div class="warnb">⚠️ ${esc(o.warn)}</div>`:''}${o.open_note?`<div class="muted">🕗 ${esc(o.open_note)}</div>`:''}${congNote(o.id)}${o.price?`<div class="muted">Cheapest window: ${Planner.windows(o.price.hourly.map(v=>v??1e9))[1].join(', ')}</div>`:''}${btn(o)}</div>
+ ${o.full_note?`<div class="muted">🔋 ${esc(o.full_note)}</div>`:''}${o.leg_warn?`<div class="warnb">⚠️ ${esc(o.leg_warn)}</div>`:''}${o.cap_note?`<div class="warnb">🔋 ${esc(o.cap_note)}</div>`:''}${o.warn?`<div class="warnb">⚠️ ${esc(o.warn)}</div>`:''}${o.open_note?`<div class="muted">🕗 ${esc(o.open_note)}</div>`:''}${congNote(o.id)}${o.price?`<div class="muted">Cheapest window: ${Planner.windows(o.price.hourly.map(v=>v??1e9))[1].join(', ')}</div>`:''}${btn(o)}</div>
  ${alts&&!o.pinned?`<details><summary>Other stations for this leg (${x.alts[i].length})</summary>${x.alts[i].filter(a=>a.id!=o.id).map(a=>`<div class="opt"><b>${esc(a.name)}</b> (mile ${a.mile}, ${a.off} mi off route)<br>${a.used?badge(a.id)+'<br>':''}
  Arrive ${T(a.eta)} at ${a.arrive_pct}% → ${a.target_pct}% · Leave ${T(altLeave(a))}<br>${a.kwh} kWh · ${rateTxt(a)} · $${a.cost.toFixed(2)}${a.rate_est?' (est.)':''}${a.closed_note?`<div class="warnb">🚫 ${esc(a.closed_note)}</div>`:''}${a.warn&&!a.closed?`<div class="warnb">⚠️ ${esc(a.warn)}</div>`:''}${congNote(a.id)}<br>${btn(a)}</div>`).join('')||'<div class="muted">No other stations in range.</div>'}</details>`:''}</div>`).join('');
  const tot=`<div class="card"><b>Trip total: est. $${r.total_cost.toFixed(2)}${r.has_est?' (includes estimates)':''}</b> · Arrive ${dest} ~${T(r.arrive_time)} with ~${r.arrive_pct}% battery left<div class="muted">Prices are estimates; confirm in the car before charging.</div></div>`;
@@ -253,46 +254,53 @@ function attachSuggestion(plan){if(!plan||!plan.ctx||!plan.stops)return plan;
  tagOverrides(R2.stops);plan.suggest=S;plan.user_time=$('dep').value.trim()!=='';
  plan.other={stops:R2.stops,total_cost:R2.total_cost,arrive_pct:R2.arrive_pct,arrive_time:R2.arrive_time,has_est:R2.has_est,penalty:R2.penalty,dep:S.hour,total_miles:plan.total_miles,drive_hours:plan.drive_hours};
  return plan}
-function replanFrom(id,target){const ctx=last&&last.ctx,stops=last&&last.stops;if(!ctx||!stops)return {error:'Plan the trip again, then edit the charge.'};
+function lockFor(id,s){if(!s)return {id:+id,target:null};if(s.mode==='leave'&&s.clock!=null)return {id:+id,leaveClock:+s.clock};return {id:+id,target:s.pct}}
+function replanFrom(id,spec){const ctx=last&&last.ctx,stops=last&&last.stops;if(!ctx||!stops)return {error:'Plan the trip again, then edit the stop.'};
  const i=stops.findIndex(s=>String(s.id)===String(id));if(i<0)return {error:'That stop is no longer in the plan.'};
  const stop=stops[i],prefix=stops.slice(0,i).map(s=>({...s}));
- const locks=[{id:stop.id,target}];
- for(const [oid,pct] of Object.entries(chargeOverrides)){if(String(oid)===String(id))continue;
-  const site=(ctx.near||[]).find(s=>String(s.id)===String(oid))||(ctx.o.pin&&String(ctx.o.pin.site.id)===String(oid)?ctx.o.pin.site:null);
-  if(!site||site.mile<=stop.mile+0.3)continue;locks.push({id:+oid,target:pct})}
+ const locks=[spec?lockFor(stop.id,spec):{id:+stop.id,target:null}];
+ for(const [oid,s] of Object.entries(stopOverrides)){if(String(oid)===String(id))continue;
+  const site=(ctx.near||[]).find(x=>String(x.id)===String(oid))||(ctx.o.pin&&String(ctx.o.pin.site.id)===String(oid)?ctx.o.pin.site:null);
+  if(!site||site.mile<=stop.mile+0.3)continue;locks.push(lockFor(oid,s))}
  const from={mile:stop.mile,soc:stop.arrive_soc!=null?stop.arrive_soc:stop.arrive_pct,t:stop.eta_abs,cost:0};
  const o={...ctx.o,from,locks,dep:from.t,batt:from.soc};
  const R=Planner.optimize(ctx.near,o);if(R.error)return R;
- R.stops.forEach(s=>{if(String(s.id)===String(id)){if(target!=null){s.override=true;s.override_pct=target}else{delete s.override;delete s.override_pct}}
-  else if(chargeOverrides[String(s.id)]!=null){s.override=true;s.override_pct=chargeOverrides[String(s.id)]}});
- prefix.forEach(s=>{if(chargeOverrides[String(s.id)]!=null){s.override=true;s.override_pct=chargeOverrides[String(s.id)]}else{delete s.override;delete s.override_pct}});
+ const mark=s=>{const own=String(s.id)===String(id)?spec:stopOverrides[String(s.id)];if(own&&(own.mode||own.pct!=null||own.clock!=null||own.leaveClock!=null)){s.override=true;if((own.mode||'pct')==='pct'&&own.pct!=null)s.override_pct=own.pct;if(own.mode==='leave'||own.leaveClock!=null)s.leave_clock=own.clock!=null?own.clock:own.leaveClock}else if(String(s.id)===String(id)){delete s.override;delete s.override_pct;delete s.leave_clock}};
+ R.stops.forEach(mark);prefix.forEach(s=>{const own=stopOverrides[String(s.id)];if(own){s.override=true;if(own.mode==='pct')s.override_pct=own.pct;if(own.mode==='leave')s.leave_clock=own.clock}else{delete s.override;delete s.override_pct;delete s.leave_clock}});
  const all=prefix.concat(R.stops),cost=+(prefix.reduce((a,s)=>a+(+s.cost||0),0)+(+R.total_cost||0)).toFixed(2);
  const plan={...last,stops:all,total_cost:cost,arrive_pct:R.arrive_pct,arrive_time:R.arrive_time,arrive_soc:R.arrive_soc,has_est:all.some(s=>s.rate_est),has_outside:all.some(s=>s.rate_outside),penalty:R.penalty!=null?R.penalty:last.penalty};
  plan.alts=Planner.alternatives(ctx.near,plan,ctx.o);return attachSuggestion(plan)}
+function applyStop(id,spec,same){if(!last||!last.stops)return;const stop=last.stops.find(s=>String(s.id)===String(id));if(!stop)return;
+ if(same)return;const prev=stopOverrides[String(id)]?{...stopOverrides[String(id)]}:null,before=last.stops.length;
+ if(spec.mode==='pct')stopOverrides[String(id)]={mode:'pct',pct:spec.pct};else stopOverrides[String(id)]={mode:'leave',clock:spec.clock};
+ const res=replanFrom(id,spec);
+ if(res.error){if(prev)stopOverrides[String(id)]=prev;else delete stopOverrides[String(id)];showMsg(res.error,true);renderPlan(last);return}
+ last=res;planKey=formKey();
+ const edited=res.stops.find(s=>String(s.id)===String(id));
+ let msg=spec.mode==='leave'?'Updated the leave time. Charge to % and the rest of the trip were replanned.':'Updated the charge. Leave time and the rest of the trip were replanned.';
+ if(res.stops.length>before)msg+=' An extra stop was added.';
+ else if(res.stops.length<before)msg+=' A later stop was dropped.';
+ if(edited&&edited.full_note)msg+=' '+edited.full_note;
+ if(edited&&edited.leg_warn)msg=edited.leg_warn;
+ showMsg(msg,!!(edited&&edited.leg_warn));renderPlan(last)}
 function applyCharge(id,raw){if(!last||!last.stops)return;const stop=last.stops.find(s=>String(s.id)===String(id));if(!stop)return;
  const arrive=stop.arrive_soc!=null?stop.arrive_soc:stop.arrive_pct,err=chargeError(raw,arrive);
  if(err){showMsg(err,true);renderPlan(last);return}
- const pct=Math.round(Number(raw));
- if(stop.override&&chargeOverrides[String(id)]===pct)return;
- if(!stop.override&&stop.target_pct===pct&&chargeOverrides[String(id)]==null)return;
- const prev=chargeOverrides[String(id)],before=last.stops.length;
- chargeOverrides[String(id)]=pct;
- const res=replanFrom(id,pct);
- if(res.error){if(prev==null)delete chargeOverrides[String(id)];else chargeOverrides[String(id)]=prev;showMsg(res.error,true);renderPlan(last);return}
- last=res;planKey=formKey();
- const w=res.stops.find(s=>String(s.id)===String(id)&&s.leg_warn);
- let msg='Updated the charge. The rest of the trip was replanned.';
- if(res.stops.length>before)msg+=' An extra stop was added.';
- else if(res.stops.length<before)msg+=' A later stop was dropped.';
- showMsg(w?w.leg_warn:msg,!!w);renderPlan(last)}
-function resetCharge(id){if(!last||!last.ctx)return;const prev=chargeOverrides[String(id)];delete chargeOverrides[String(id)];
+ const pct=Math.round(Number(raw)),cur=stopOverrides[String(id)];
+ applyStop(id,{mode:'pct',pct},!!(cur&&cur.mode==='pct'&&cur.pct===pct)||(!stop.override&&stop.target_pct===pct&&!cur))}
+function applyLeave(id,raw){if(!last||!last.stops)return;const stop=last.stops.find(s=>String(s.id)===String(id));if(!stop)return;
+ const clock=Planner.parseTime(raw);if(clock==null||isNaN(clock)){showMsg('Leave time not understood. Try 3:45 AM or 15:45.',true);renderPlan(last);return}
+ const cur=stopOverrides[String(id)];
+ applyStop(id,{mode:'leave',clock},!!(cur&&cur.mode==='leave'&&Math.abs(cur.clock-clock)<1/120))}
+function resetCharge(id){if(!last||!last.ctx)return;const prev=stopOverrides[String(id)]?{...stopOverrides[String(id)]}:null;delete stopOverrides[String(id)];
  const res=replanFrom(id,null);
- if(res.error){if(prev!=null)chargeOverrides[String(id)]=prev;showMsg(res.error,true);renderPlan(last);return}
- last=res;planKey=formKey();showMsg('Reset that stop to the automatic charge and replanned the rest.',false);renderPlan(last)}
+ if(res.error){if(prev)stopOverrides[String(id)]=prev;showMsg(res.error,true);renderPlan(last);return}
+ last=res;planKey=formKey();showMsg('Reset that stop to automatic and replanned the rest.',false);renderPlan(last)}
 function useDeparture(hour){$('dep').value=fh(hour);go()}
 $('out').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b)openPrice(+b.dataset.id,b.dataset.name);
  const r=e.target.closest('button[data-reset]');if(r)resetCharge(r.dataset.reset)});
-$('out').addEventListener('change',e=>{const inp=e.target.closest('input[data-chg]');if(inp)applyCharge(inp.dataset.chg,inp.value)});
+$('out').addEventListener('change',e=>{const inp=e.target.closest('input[data-chg]');if(inp)applyCharge(inp.dataset.chg,inp.value);
+ const lv=e.target.closest('input[data-leave]');if(lv)applyLeave(lv.dataset.leave,lv.value)});
 $('sum').addEventListener('click',e=>{const b=e.target.closest('[data-use-hour]');if(b)useDeparture(+b.dataset.useHour)});
 // ---- price form
 let cur=null;
@@ -329,7 +337,8 @@ const FIELDS=['s','d','rng','bat','kpm','buf','to','mx','dep','finto'],CHK=['fin
 const loadTrips=()=>{const t=LS.get('ttp_trips',[]);return Array.isArray(t)?t:[]},saveTrips=t=>{LS.set('ttp_trips',t);renderTrips()};
 function readInputs(){const o={};FIELDS.forEach(k=>o[k]=$(k).value);CHK.forEach(k=>o[k]=!!$(k).checked);
  o.last_stop=pinSel?{id:pinSel.id,name:pinSel.name,lat:pinSel.lat,lon:pinSel.lon}:null;
- o.charge_overrides=Object.entries(chargeOverrides).filter(([,v])=>v!=null&&isFinite(+v)).map(([id,pct])=>({id:+id,pct:+pct}));return o}
+ o.charge_overrides=Object.entries(stopOverrides).filter(([,s])=>s&&s.mode==='pct'&&s.pct!=null).map(([id,s])=>({id:+id,pct:+s.pct}));
+ o.leave_overrides=Object.entries(stopOverrides).filter(([,s])=>s&&s.mode==='leave'&&s.clock!=null).map(([id,s])=>({id:+id,leave:fh(s.clock)}));return o}
 function formKey(){return JSON.stringify(readInputs())}
 const freshPlan=()=>!!(planKey&&planKey===formKey()&&last&&last.stops);
 const geoOf=k=>{const p=pick[k];return p&&p.q==$(k).value?{lat:p.lat,lon:p.lon,name:p.name}:null};
@@ -346,7 +355,8 @@ function fillTrip(id){const x=loadTrips().find(y=>y.id==id);if(!x)return null;co
  FIELDS.forEach(k=>{if(v[k]!=null)$(k).value=v[k]});CHK.forEach(k=>{$(k).checked=!!v[k]});finUI();
  ['s','d'].forEach(k=>{$(k+'s').innerHTML='';const g=x.geo&&x.geo[k];if(g)pick[k]={...g,q:$(k).value};else delete pick[k]});
  if(v.last_stop&&v.last_stop.id!=null&&v.last_stop.name)selectPin(v.last_stop);else clearPin();
- chargeOverrides={};if(Array.isArray(v.charge_overrides))v.charge_overrides.forEach(c=>{if(c&&c.id!=null&&isFinite(+c.pct)&&+c.pct>=1&&+c.pct<=100)chargeOverrides[String(c.id)]=Math.round(+c.pct)});
+ stopOverrides={};if(Array.isArray(v.charge_overrides))v.charge_overrides.forEach(c=>{if(c&&c.id!=null&&isFinite(+c.pct)&&+c.pct>=1&&+c.pct<=100)stopOverrides[String(c.id)]={mode:'pct',pct:Math.round(+c.pct)}});
+ if(Array.isArray(v.leave_overrides))v.leave_overrides.forEach(c=>{const clock=c&&c.leave!=null?Planner.parseTime(c.leave):null;if(c&&c.id!=null&&clock!=null&&!isNaN(clock))stopOverrides[String(c.id)]={mode:'leave',clock}});
  return x}
 function startEdit(id){const x=fillTrip(id);if(!x)return;editingId=id;$('tname').value=x.name||'';$('editbar').hidden=false;
  last=null;planKey=null;$('save').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';

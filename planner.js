@@ -26,6 +26,21 @@ function chargeHours(kwh,fromPct,toPct,kw){if(kwh<=0||toPct<=fromPct)return 0;co
 // instead of the generic unknown estimate, so stations from history still beat unknown ones.
 function rateAt(s,h,pen){const H=Math.floor(((h%24)+24)%24),v=s.price?s.price.hourly[H]:null;if(v!=null)return {rate:v,est:false};if(s.guess&&s.guess[H]!=null)return {rate:s.guess[H],est:true};
  const k=s.price?s.price.hourly.filter(x=>x!=null):[];return k.length?{rate:Math.min(...k),est:false,outside:true}:{rate:pen,est:true}}
+const sitePower=kw=>Math.min(Math.max(kw||250,150),250)*.85;
+// Charging time with no plug-in overhead. cap is battery kWh. Matches chargeHours minus 0.05h.
+function pureHours(from,to,kw,cap){if(!(to>from)||!(cap>0))return 0;return (cap/100)*(cumAt(to)-cumAt(from))/sitePower(kw)}
+function socAfter(from,hours,kw,cap){if(!(hours>1e-8))return from;const full=pureHours(from,100,kw,cap);if(hours>=full-1e-8)return 100;
+ let lo=from,hi=100;for(let i=0;i<28;i++){const mid=(lo+hi)/2;if(pureHours(from,mid,kw,cap)<hours)lo=mid;else hi=mid}return (lo+hi)/2}
+// kWh cost walked across the clock so a charge that crosses 8 AM splits off-peak and peak.
+function sessionCost(site,eta,from,to,kw,pen,cap){const plug=0.05;if(!(to>from+1e-6)){const rt=rateAt(site,eta,pen);return {cost:0,kwh:0,hours:plug,rate:rt.rate,est:rt.est,outside:!!rt.outside,bands:[]}}
+ let cost=0,kwh=0,est=false,outside=false,s=from;const bands=[];
+ while(s<to-1e-6){const s2=Math.min(to,s+.5),dt=pureHours(s,s2,kw,cap),mid=eta+plug+pureHours(from,(s+s2)/2,kw,cap),rt=rateAt(site,mid,pen),dk=(s2-s)/100*cap;
+  cost+=dk*rt.rate;kwh+=dk;est=est||rt.est;outside=outside||!!rt.outside;
+  const last=bands[bands.length-1];if(last&&Math.abs(last.rate-rt.rate)<1e-9&&last.est===!!rt.est){last.kwh+=dk;last.hours+=dt}else bands.push({rate:rt.rate,kwh:dk,hours:dt,est:!!rt.est});
+  s=s2}
+ return {cost,kwh,hours:plug+pureHours(from,to,kw,cap),rate:kwh?cost/kwh:rateAt(site,eta,pen).rate,est,outside:outside&&bands.length<2,bands}}
+// Soonest clock time (0–24) that is not before arrival. A time only a little earlier is "before", not "tomorrow".
+function alignLeave(eta,clock){const c=((+clock%24)+24)%24;let t=Math.floor(eta/24)*24+c;if(t<eta-1/60)t+=24;return t}
 // Opening hours: s.open=[start,end) 24h clock, fractional ok (4.5=4:30), may wrap. Stop allowed only if arrival..departure fits inside.
 function isOpen(s,eta,dep){if(!s.open)return true;const a=s.open[0],b=s.open[1],len=a==b?24:((b-a)%24+24)%24,off=((eta-a)%24+24)%24;return off+(dep-eta)<=len+1e-9}
 const openTxt=s=>s.open?`${fh(s.open[0])}–${fh(s.open[1])}`:''
@@ -123,7 +138,8 @@ function lockLevels(MX){const LV=[];for(let l=20;l<=MX;l+=10)LV.push(l);if(!LV.i
 function findSite(near,o,id){const s=near.find(x=>x.id==id);if(s)return s;if(o.pin&&o.pin.site.id==id)return o.pin.site;if(o.finish&&o.finish.site.id==id)return o.finish.site;return null}
 function buildLocks(near,o,fromMile){const raw=[];
  for(const lock of o.locks){const site=findSite(near,o,lock.id);if(!site||site.mile<fromMile-0.25)continue;
-  raw.push({site,target:lock.target==null||lock.target===''?null:+lock.target,pin:!!(o.pin&&o.pin.site.id==site.id)})}
+  const leave=lock.leaveClock!=null&&lock.leaveClock!==''?+lock.leaveClock:null;
+  raw.push({site,target:leave!=null?null:(lock.target==null||lock.target===''?null:+lock.target),leaveClock:leave,pin:!!(o.pin&&o.pin.site.id==site.id)})}
  raw.sort((a,b)=>a.site.mile-b.site.mile);
  const out=[],seen=new Set();
  for(const l of raw){const k=String(l.site.id);if(seen.has(k))continue;seen.add(k);out.push(l)}
@@ -137,17 +153,29 @@ function shiftRun(near,o,fromMile,toMile,soc,t){const span=toMile-fromMile;
  if(r.error)return r;r.stops.forEach(s=>{s.mile=+(s.mile+fromMile).toFixed(1)});return r}
 function packStop(site,arr,L,eta,rt,kwh,ch,cost,extra){const stop={...site,arrive_pct:Math.round(arr),arrive_soc:arr,target_pct:Math.round(Math.max(L,arr)),kwh:+Math.max(0,kwh).toFixed(1),eta:+(eta%24).toFixed(2),eta_abs:eta,charge_h:+ch.toFixed(2),rate:rt?rt.rate:0,rate_est:!!(rt&&rt.est),rate_outside:!!(rt&&rt.outside),cost:+Math.max(0,cost).toFixed(2)};
  if(extra.pinned)stop.pinned=true;if(extra.final)stop.final=true;if(extra.override){stop.override=true;stop.override_pct=extra.override_pct}
- if(extra.leg_warn)stop.leg_warn=extra.leg_warn;if(extra.cap_note)stop.cap_note=extra.cap_note;
+ if(extra.leg_warn)stop.leg_warn=extra.leg_warn;if(extra.cap_note)stop.cap_note=extra.cap_note;if(extra.full_note)stop.full_note=extra.full_note;
  stop.warn=stop.kwh>0?offPeakWarn(stop):null;if(stop.open)stop.open_note=`Open ${openTxt(stop)} (arrival to departure fits within these hours).`;return stop}
 function chargeAt(site,arr,eta,L,o,pen,extra){const cap=o.rng*(o.kpm||.3),MX=Math.min(100,o.max||90);
  if(!(L>arr+1e-6)){const rt=rateAt(site,eta,pen),stop=packStop(site,arr,arr,eta,rt,0,0,0,extra);
   if(extra.override)stop.leg_warn=`You arrive with ${Math.round(arr)}%, already above ${Math.round(L)}%, so this charge target adds no energy.`;
   stop.warn=null;return {stop,soc:arr,t:eta,cost:0}}
- const kwh=(L-arr)/100*cap,rt=rateAt(site,eta,pen),c=kwh*rt.rate,ch=chargeHours(kwh,arr,L,site.kw),t2=eta+ch;
- if(!isOpen(site,eta,t2))return {error:`${site.name} is closed when you would charge to ${Math.round(L)}%${site.open?` (open ${openTxt(site)})`:''}. Try another charge or departure.`};
+ const kwh=(L-arr)/100*cap,ch=chargeHours(kwh,arr,L,site.kw),t2=eta+ch;
+ if(!isOpen(site,eta,t2))return {error:`${site.name} is closed from ${fh(eta)} to ${fh(t2)}${site.open?` (open ${openTxt(site)})`:''}. Pick a leave time inside those hours.`};
+ const sess=extra.override?sessionCost(site,eta,arr,L,site.kw,pen,cap):null,rt=sess?{rate:sess.rate,est:sess.est,outside:sess.outside}:rateAt(site,eta,pen),c=sess?sess.cost:kwh*rt.rate;
  const ex={...extra};if(!extra.pinned&&L>MX)ex.cap_note=`Charging to ${Math.round(L)}% (above your ${MX}% max) because you set this charge target.`;
  if(extra.pinned&&L>MX)ex.cap_note=`Charging to ${Math.round(L)}% (above your ${MX}% max) to reach the destination with ${o.buf}% left.`;
- return {stop:packStop(site,arr,L,eta,rt,kwh,ch,c,ex),soc:L,t:t2,cost:c}}
+ const stop=packStop(site,arr,L,eta,rt,sess?sess.kwh:kwh,ch,c,ex);if(sess&&sess.bands.length>1)stop.bands=sess.bands.map(b=>({rate:+b.rate.toFixed(3),kwh:+b.kwh.toFixed(1)}));
+ return {stop,soc:L,t:t2,cost:c}}
+// Leave clock (0–24) → battery at that time. Same curve as charge-to %. Caps at 100%.
+function chargeUntil(site,arr,eta,clock,o,pen,extra){const cap=o.rng*(o.kpm||.3),leave=alignLeave(eta,clock),dwell=leave-eta;
+ if(dwell<0||dwell>18)return {error:`Leave time can't be before you arrive at ${site.name} (${fh(eta)}).`};
+ if(!isOpen(site,eta,leave))return {error:`${site.name} is closed then${site.open?` (open ${openTxt(site)})`:''}. Pick a leave time inside those hours.`};
+ const pure=Math.max(0,dwell-.05),toFull=pureHours(arr,100,site.kw,cap),L=socAfter(arr,pure,site.kw,cap),fullWait=L>=100-1e-6&&pure>toFull+1/60;
+ const sess=sessionCost(site,eta,arr,L,site.kw,pen,cap),ch=dwell,t2=leave;
+ const ex={...extra,override:true,override_pct:Math.round(L)};if(fullWait)ex.full_note='Battery is full at 100%. Extra waiting adds no charge.';
+ const stop=packStop(site,arr,L,eta,{rate:sess.rate,est:sess.est,outside:sess.outside},sess.kwh,ch,sess.cost,ex);
+ stop.leave_abs=t2;stop.leave_clock=((+clock%24)+24)%24;if(sess.bands.length>1)stop.bands=sess.bands.map(b=>({rate:+b.rate.toFixed(3),kwh:+b.kwh.toFixed(1)}));
+ return {stop,soc:L,t:t2,cost:sess.cost}}
 function packPlan(stops,cost,soc,t,pen){return {stops,total_cost:+cost.toFixed(2),arrive_pct:Math.round(soc),arrive_soc:soc,arrive_time:t,penalty:pen,has_est:stops.some(s=>s.rate_est),has_outside:stops.some(s=>s.rate_outside)}}
 function destShort(cursor,o){const dist=Math.max(0,o.total-cursor.mile),soc=cursor.soc-dist/o.rng*100,tt=cursor.t+dist/o.speed,need=Math.ceil(o.buf+dist/o.rng*100);
  if(soc<=0.5)return {error:`Charging to ${Math.round(cursor.soc)}% can't reach the destination with ${o.buf}% left (about ${need}% needed). Raise the charge-to percentage.`};
@@ -159,10 +187,11 @@ function runLocks(near,o,from,locks,pen){let cursor={mile:from.mile,soc:from.soc
   if(lock.site.mile>cursor.mile+0.3){const seg=shiftRun(near,o,cursor.mile,lock.site.mile,cursor.soc,cursor.t);
    if(seg.error)return legFail(lock.site.name,cursor,lock.site.mile-cursor.mile,o);
    stops=stops.concat(seg.stops);cost+=seg.total_cost;cursor={mile:lock.site.mile,soc:seg.arrive_soc,t:seg.arrive_time}}
-  if(lock.target==null&&!lock.pin){const picked=chooseAuto(near,o,lock,cursor,locks.slice(i+1),pen);if(picked.error)return picked;
+  if(lock.leaveClock==null&&lock.target==null&&!lock.pin){const picked=chooseAuto(near,o,lock,cursor,locks.slice(i+1),pen);if(picked.error)return picked;
    return packPlan(stops.concat(picked.stops),cost+picked.cost,picked.soc,picked.t,pen)}
   let applied;
-  if(lock.pin&&lock.target==null){const dist=pinDrive(o),need=o.buf+dist/o.rng*100,MX=Math.min(100,o.max||90),L0=pinTarget(need,o,MX);
+  if(lock.leaveClock!=null)applied=chargeUntil(lock.site,cursor.soc,cursor.t,lock.leaveClock,o,pen,{pinned:!!lock.pin});
+  else if(lock.pin&&lock.target==null){const dist=pinDrive(o),need=o.buf+dist/o.rng*100,MX=Math.min(100,o.max||90),L0=pinTarget(need,o,MX);
    if(L0==null)return {error:`${lock.site.name} is about ${Math.round(dist)} miles from the destination. Even a 100% charge there is not enough to arrive with ${o.buf}% battery. Pick a closer last stop, or clear Last stop.`};
    applied=chargeAt(lock.site,cursor.soc,cursor.t,Math.max(L0,cursor.soc),o,pen,{pinned:true})}
   else applied=chargeAt(lock.site,cursor.soc,cursor.t,lock.target,o,pen,{override:lock.target!=null,override_pct:lock.target,pinned:!!lock.pin});
@@ -210,5 +239,5 @@ function optimizeLocked(near,o){const from=o.from||{mile:0,soc:+o.batt,t:+o.dep,
 G.parseTime=function(t){t=String(t||'').trim().toLowerCase().replace(/\./g,'');if(!t)return null;
  const m=t.match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a|p)?$/);if(!m)return NaN;let h=+m[1],mi=+(m[2]||0);const ap=m[3];
  if(mi>59)return NaN;if(ap){if(h<1||h>12)return NaN;h=h%12+(ap[0]=='p'?12:0)}else if(h>23)return NaN;return h+mi/60};
-G.Planner={isOpen,SPEED_F,chargeHours,parseTime:G.parseTime,runs,cheapRun,optimize,alternatives,bestDeparture,windows,penaltyRate,offPeakWarn,fh,hl};
+G.Planner={isOpen,SPEED_F,chargeHours,parseTime:G.parseTime,socAfter,sessionCost,alignLeave,pureHours,runs,cheapRun,optimize,alternatives,bestDeparture,windows,penaltyRate,offPeakWarn,fh,hl};
 if(typeof module!=='undefined')module.exports=G.Planner})(typeof window!=='undefined'?window:globalThis);
