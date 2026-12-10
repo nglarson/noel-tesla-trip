@@ -9,8 +9,21 @@
 </head><body><header>⚡ Tesla Trip Planner</header><div class="wrap">
 <div class="card" id="tripsc"><b>Saved trips</b> <span id="tcount" class="muted"></span><div id="trips"></div></div>
 <div class="card">
+<div id="editbar" class="editbar" hidden>
+<b>Editing saved trip</b>
+<label for="tname">Trip name</label><input id="tname" autocomplete="off" enterkeyhint="done">
+<div class="muted">Change any field, tap Plan trip, then save. Save changes overwrites this trip.</div>
+<button type="button" data-act="save">Save changes</button>
+<button type="button" class="ghost" data-act="saveas">Save as new trip</button>
+<button type="button" class="ghost" data-act="cancel">Stop editing</button>
+</div>
 <label>Start</label><input id="s" value="Valencia, CA" autocomplete="off"><div id="ss" class="sug"></div>
 <label>Destination</label><input id="d" value="Orem, UT" autocomplete="off"><div id="ds" class="sug"></div>
+<label for="last">Last stop before destination</label>
+<input id="last" placeholder="Optional — search a city or Supercharger" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+<div id="lasts" class="sug"></div>
+<div id="lastchip" class="pinchip" hidden></div>
+<div class="muted">Optional. Type a city and tap a station. Known prices come first, cheapest off-peak at the top. Leave blank to keep the usual plan.</div>
 <button type="button" class="sm ghost" id="rev">⇅ Reverse start / destination</button>
 <div class="row"><div><label>Range at 100% (mi)</label><input id="rng" type="number" value="300"></div>
 <div><label>Battery now (%)</label><input id="bat" type="number" value="90"></div></div>
