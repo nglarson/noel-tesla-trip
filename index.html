@@ -17,8 +17,9 @@
 <button type="button" class="ghost" data-act="saveas">Save as new trip</button>
 <button type="button" class="ghost" data-act="cancel">Stop editing</button>
 </div>
-<label>Start</label><input id="s" value="Valencia, CA" autocomplete="off"><div id="ss" class="sug"></div>
-<label>Destination</label><input id="d" value="Orem, UT" autocomplete="off"><div id="ds" class="sug"></div>
+<label for="s">Start</label><input id="s" value="Valencia, CA" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="City or full street address"><div class="places" id="places-s"></div><div id="ss" class="sug"></div>
+<label for="d">Destination</label><input id="d" value="Orem, UT" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="City or full street address"><div class="places" id="places-d"></div><div id="ds" class="sug"></div>
+<div id="ideal" class="ideal" hidden></div>
 <label for="first">First charging stop</label>
 <input id="first" placeholder="Optional — search a city or Supercharger" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
 <div id="firsts" class="sug"></div>
