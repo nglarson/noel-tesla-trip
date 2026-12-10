@@ -3,11 +3,11 @@ const map=L.map('map').setView([36,-117],6),layer=L.layerGroup().addTo(map);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
 const P=new URLSearchParams(location.search);['s','d','dep'].forEach(k=>{if(P.get(k))$(k).value=P.get(k)});
 const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set:(k,v)=>localStorage.setItem(k,JSON.stringify(v))};
-const loadPrices=()=>LS.get('ttp_prices',{}),savePrices=p=>{LS.set('ttp_prices',p);showCount()};
+const loadPrices=()=>LS.get('ttp_prices',{}),savePrices=p=>{LS.set('ttp_prices',p);showCount();renderRates()};
 const showCount=()=>{const ids=new Set(Object.keys(loadPrices()));(typeof HIST!=='undefined'?HIST.sessions:[]).forEach(x=>{if(x.price_per_kwh||(x.kwh&&x.cost_usd))ids.add(String(x.site_id))});$('pcount').textContent=`(${ids.size} stations)`};
 // ---- Superchargers: bundled list, optional live refresh (supercharge.info sends CORS *)
-let SITES=[],HIST={sessions:[]};
-async function loadHist(){try{HIST=await (await fetch('history.json',{cache:'no-store'})).json()}catch{}renderHist();showCount()}
+let SITES=[],HIST={sessions:[]},histReady=false;
+async function loadHist(){try{HIST=await (await fetch('history.json',{cache:'no-store'})).json()}catch{}histReady=true;renderHist();renderRates();showCount()}
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fd=d=>MON[+d.slice(5,7)-1]+' '+(+d.slice(8,10));
 const histFor=id=>HIST.sessions.filter(x=>x.site_id==id).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
@@ -28,6 +28,53 @@ function builtinPrice(id){const sp=schedPrice(id);if(sp)return sp;const h=histFo
  const hourly=Array(24).fill(null);for(let i=a;i!=b;i=(i+1)%24)hourly[i]=rate;return {name:x.label,hourly,entered:x.date,source:'built-in (charging history)',builtin:true}}
 function renderHist(){const s=[...HIST.sessions].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
  $('hist').innerHTML=s.map(x=>{const t=x.time.split(':');return `<div class="opt"><b>${esc(x.label)}</b><br>${fd(x.date)}, ${x.date.slice(0,4)} · ${fh(+t[0]+t[1]/60)} · <b>$${x.cost_usd.toFixed(2)}</b> · ${esc(x.period)}${x.kwh?` · ${x.kwh} kWh`:''}${x.price_per_kwh?` · $${(+x.price_per_kwh).toFixed(2)}/kWh`:' · $/kWh not recorded'}</div>`}).join('')||'<div class="muted">No sessions.</div>'}
+// Read-only rate list from history.json (schedules, then history-only off-peak). localStorage prices are shown in addition, labeled as saved on this phone.
+function fmtClock(h){h=+h;if(!isFinite(h))return '';if(Math.abs(h-24)<1e-9)return '12 AM';
+ const w=((h%24)+24)%24;if(w<1e-9)return '12 AM';let H=Math.floor(w+1e-9),m=Math.round((w-H)*60);if(m===60){H++;m=0}if(H>=24)return '12 AM';
+ const ap=H<12?' AM':' PM',hr=H%12||12;return m?hr+':'+String(m).padStart(2,'0')+ap:hr+ap}
+function allDay(a,b){return Math.abs(((+b-+a)%24+24)%24)<1e-6}
+function rangeTxt(a,b){return allDay(a,b)?'all day':fmtClock(a)+'–'+fmtClock(b)}
+function bandSegs(a,b){a=+a;b=+b;if(allDay(a,b))return [[0,24]];a=((a%24)+24)%24;if(Math.abs(b-24)<1e-9)return [[a,24]];b=((b%24)+24)%24;return a<b?[[a,b]]:[[a,24],[0,b]]}
+// Guess bands are whole hours; clip the label to opening hours (4:00–8:00 while open from 4:30 reads 4:30 AM–8 AM).
+function clipGuess(a,b,open){const raw=bandSegs(a,b);if(!open||open.length!==2)return raw;const op=bandSegs(open[0],open[1]),out=[];
+ for(const [as,ae] of raw)for(const [bs,be] of op){const s=Math.max(as,bs),e=Math.min(ae,be);if(e-s>1e-6)out.push([s,e])}return out.length?out:raw}
+function joinSegs(segs){if(segs.length===2){const [a,c]=segs;if(a[1]===24&&c[0]===0)return [[a[0],c[1]]];if(c[1]===24&&a[0]===0)return [[c[0],a[1]]]}return segs}
+function hourlyToBands(h){const o=[];let s=0;for(let i=1;i<=24;i++)if(i===24||h[i]!==h[s]){if(h[s]!=null&&isFinite(+h[s]))o.push([s,i,+h[s]]);s=i}
+ if(o.length>=2&&o[0][0]===0&&o[o.length-1][1]===24&&o[0][2]===o[o.length-1][2]){const last=o.pop();o[0]=[last[0],o[0][1],o[0][2]]}return o}
+function rateRow(price,a,b,est,prefix){const p=(est?'~':'')+'$'+(+price).toFixed(2)+'/kWh';let when=rangeTxt(a,b);if(prefix)when=prefix+' '+when;if(est)when+=' (estimate)';
+ return `<div class="rr${est?' unk':''}"><b>${p}</b><span class="when">${when}</span></div>`}
+function fdFull(d){return d&&/^\d{4}-\d{2}-\d{2}/.test(d)?fd(d)+', '+d.slice(0,4):''}
+function savedHtml(p){if(!p||!Array.isArray(p.hourly)||p.hourly.length!==24)return '';
+ const rows=hourlyToBands(p.hourly).map(([a,b,r])=>rateRow(r,a,b,false)).join('');if(!rows)return '';
+ const when=fdFull(p.entered);return `<div class="ys"><div class="muted">Your saved price (on this phone)${when?' · entered '+when:''}</div>${rows}</div>`}
+function rateStation(name,rows,notes,saved){return `<div class="opt"><b>${esc(name)}</b>${rows}${notes.map(n=>`<div class="muted">${n}</div>`).join('')}${saved||''}</div>`}
+function byName(a,b){return a.name.localeCompare(b.name,'en',{sensitivity:'base'})}
+function renderRates(){const el=$('rates');if(!el||!histReady)return;const prices=loadPrices(),seen=new Set(),full=[];
+ for(const [id,s] of Object.entries(HIST.schedules||{})){seen.add(String(id));const rows=[];
+  for(const band of (s.bands||[]))if(Array.isArray(band)&&band.length>=3&&isFinite(+band[2]))rows.push(rateRow(band[2],band[0],band[1],false));
+  for(const band of (s.guess_bands||[]))if(Array.isArray(band)&&band.length>=3&&isFinite(+band[2]))for(const [x,y] of joinSegs(clipGuess(band[0],band[1],s.open)))rows.push(rateRow(band[2],x,y,true));
+  if(!rows.length)continue;const notes=[],open=Array.isArray(s.open)&&s.open.length===2?(allDay(s.open[0],s.open[1])?'Open 24 hours':'Open '+fmtClock(s.open[0])+'–'+fmtClock(s.open[1])):'';
+  if(open)notes.push(open);if(s.congestion_fee_per_min!=null&&isFinite(+s.congestion_fee_per_min))notes.push(`Congestion fee $${(+s.congestion_fee_per_min).toFixed(2)}/min`);
+  const ent=fdFull(s.entered);if(ent)notes.push('Entered '+ent);const name=s.name||('Station '+id);
+  full.push({name,html:rateStation(name,rows.join(''),notes,savedHtml(prices[id]))})}
+ full.sort(byName);
+ const op=HIST.default_off_peak||{start:23,end:8},by=new Map();
+ for(const x of (HIST.sessions||[])){if(x.site_id==null)continue;const id=String(x.site_id);if(seen.has(id))continue;
+  const rate=x.price_per_kwh!=null&&x.price_per_kwh!==''?+x.price_per_kwh:(x.kwh&&x.cost_usd!=null?+(+x.cost_usd/+x.kwh).toFixed(3):null);
+  if(rate==null||!isFinite(rate))continue;const key=(x.date||'')+(x.time||''),prev=by.get(id);if(!prev||key>prev.key)by.set(id,{x,rate})}
+ const off=[];
+ for(const [id,{x,rate}] of by){const name=x.label||('Station '+id),row=rateRow(rate,x.off_peak_start??op.start,x.off_peak_end??op.end,false,'off-peak');
+  const notes=['Daytime rate unknown'+(fdFull(x.date)?' · session '+fdFull(x.date):'')];
+  off.push({name,html:rateStation(name,row,notes,savedHtml(prices[id]))})}
+ off.sort(byName);
+ const extra=[];
+ for(const [id,p] of Object.entries(prices)){if(seen.has(id)||by.has(id))continue;const block=savedHtml(p);if(!block)continue;const name=p.name||('Station '+id);
+  extra.push({name,html:rateStation(name,'',[],block)})}
+ extra.sort(byName);
+ const parts=[];if(full.length)parts.push('<div class="rgrp">Full schedules</div>'+full.map(s=>s.html).join(''));
+ if(off.length)parts.push('<div class="rgrp">Off-peak only</div>'+off.map(s=>s.html).join(''));
+ if(extra.length)parts.push('<div class="rgrp">Your saved prices</div>'+extra.map(s=>s.html).join(''));
+ el.innerHTML=parts.join('')||'<div class="muted">No rates yet.</div>'}
 async function loadSites(){const c=LS.get('ttp_sites',null);
  if(c){SITES=c.sites;$('sinfo').textContent=`${SITES.length} sites, updated ${c.generated}`;return}
  const j=await (await fetch('sites.json')).json();SITES=j.sites;$('sinfo').textContent=`${SITES.length} sites (bundled ${j.generated})`}
