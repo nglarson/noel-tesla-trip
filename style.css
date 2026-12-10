@@ -43,6 +43,13 @@ label.chk{display:flex;align-items:center;gap:8px;margin-top:10px}label.chk inpu
 .chgrow label{margin:0;flex:0 0 auto;font-size:15px;color:#111}
 .chgrow input{width:96px;flex:0 0 96px;min-height:44px;font-size:16px;padding:10px}
 .chgrow button.reset{flex:1;min-height:44px;margin:0;padding:10px 12px;font-size:16px}
+#firsts .hit,#adds .hit,.chgbox .hit{display:block;min-height:44px;padding:12px 10px;border-bottom:1px solid #eee;font-size:16px;line-height:1.3}
+#firsts .hit small,#adds .hit small,.chgbox .hit small{display:block;color:#666;font-size:13px;margin-top:2px}
+#firsts .hit .cheap,#adds .hit .cheap,.chgbox .hit .cheap{color:#15803d;font-weight:600}
+.stopacts{display:flex;gap:8px;margin-top:8px}.stopacts button{flex:1;margin:0;min-height:44px;font-size:15px}
+.chgbox{margin-top:8px}.chgbox .pickst{display:block;width:100%;text-align:left;min-height:44px;margin-top:6px}
+.flash{display:inline-block;background:#16a34a;color:#fff;border-radius:6px;padding:2px 8px;font-weight:700;font-size:12px;margin-right:4px}
+.trip.flashrow{box-shadow:inset 0 0 0 2px #16a34a;border-radius:8px}
 #rates .rgrp{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#444;margin:12px 0 2px}
 #rates .rgrp+.opt{border-top:0}
 #rates .opt{line-height:1.35}

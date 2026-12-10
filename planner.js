@@ -139,13 +139,14 @@ function findSite(near,o,id){const s=near.find(x=>x.id==id);if(s)return s;if(o.p
 function buildLocks(near,o,fromMile){const raw=[];
  for(const lock of o.locks){const site=findSite(near,o,lock.id);if(!site||site.mile<fromMile-0.25)continue;
   const leave=lock.leaveClock!=null&&lock.leaveClock!==''?+lock.leaveClock:null;
-  raw.push({site,target:leave!=null?null:(lock.target==null||lock.target===''?null:+lock.target),leaveClock:leave,pin:!!(o.pin&&o.pin.site.id==site.id)})}
- raw.sort((a,b)=>a.site.mile-b.site.mile);
+  raw.push({site,target:leave!=null?null:(lock.target==null||lock.target===''?null:+lock.target),leaveClock:leave,pin:!!(o.pin&&o.pin.site.id==site.id),first:!!lock.first,forced:!!(lock.forced||lock.first)})}
+ raw.sort((a,b)=>(b.first-a.first)||a.site.mile-b.site.mile);
  const out=[],seen=new Set();
- for(const l of raw){const k=String(l.site.id);if(seen.has(k))continue;seen.add(k);out.push(l)}
- if(o.pin&&!seen.has(String(o.pin.site.id))&&o.pin.site.mile>=fromMile-0.25)out.push({site:o.pin.site,target:null,pin:true});
- if(o.pin){const cut=o.pin.site.mile+0.2;return out.filter(l=>l.pin||l.site.mile<=cut).sort((a,b)=>a.site.mile-b.site.mile)}
- return out.sort((a,b)=>a.site.mile-b.site.mile)}
+ for(const l of raw){const k=String(l.site.id);if(seen.has(k))continue;seen.add(k);l.forced=!!(l.forced||l.pin||l.first);out.push(l)}
+ if(o.pin&&seen.has(String(o.pin.site.id))){const l=out.find(x=>x.site.id==o.pin.site.id);if(l){l.pin=true;l.forced=true}}
+ else if(o.pin&&o.pin.site.mile>=fromMile-0.25)out.push({site:o.pin.site,target:null,pin:true,forced:true,first:false,leaveClock:null});
+ if(o.pin){const cut=o.pin.site.mile+0.2;return out.filter(l=>l.pin||l.site.mile<=cut).sort((a,b)=>(b.first-a.first)||a.site.mile-b.site.mile)}
+ return out.sort((a,b)=>(b.first-a.first)||a.site.mile-b.site.mile)}
 function shiftRun(near,o,fromMile,toMile,soc,t){const span=toMile-fromMile;
  if(span<=0.3)return {stops:[],total_cost:0,arrive_soc:soc-(span>0?span/o.rng*100:0),arrive_pct:Math.round(soc),arrive_time:t+(span>0?span/o.speed:0)};
  const sub=near.filter(s=>s.mile>fromMile+1&&s.mile<toMile-1).map(s=>({...s,mile:+(s.mile-fromMile).toFixed(3)}));
@@ -184,10 +185,14 @@ function legFail(name,cursor,dist,o){const need=Math.ceil(o.buf+Math.max(0,dist)
  return {error:`Charging to ${Math.round(cursor.soc)}% can't reach ${name} with ${o.buf}% left (about ${need}% needed; this charge covers about ${Math.round(miles)} miles). Raise the charge-to percentage.`}}
 function runLocks(near,o,from,locks,pen){let cursor={mile:from.mile,soc:from.soc,t:from.t},cost=from.cost||0,stops=[],i=0;
  for(;i<locks.length;i++){const lock=locks[i];
+  if(lock.first&&lock.site.mile>cursor.mile+0.3){const dist=lock.site.mile-cursor.mile,arr=cursor.soc-dist/o.rng*100,eta=cursor.t+dist/o.speed;
+   if(arr+0.2<o.buf)return {error:`${lock.site.name} can't be your first charging stop. You'd arrive around ${Math.max(0,Math.round(arr))}%, under your ${o.buf}% minimum. Clear First stop, or start with more battery.`};
+   cursor={mile:lock.site.mile,soc:arr,t:eta}}
   if(lock.site.mile>cursor.mile+0.3){const seg=shiftRun(near,o,cursor.mile,lock.site.mile,cursor.soc,cursor.t);
    if(seg.error)return legFail(lock.site.name,cursor,lock.site.mile-cursor.mile,o);
    stops=stops.concat(seg.stops);cost+=seg.total_cost;cursor={mile:lock.site.mile,soc:seg.arrive_soc,t:seg.arrive_time}}
   if(lock.leaveClock==null&&lock.target==null&&!lock.pin){const picked=chooseAuto(near,o,lock,cursor,locks.slice(i+1),pen);if(picked.error)return picked;
+   if(picked.stops[0]){if(lock.forced)picked.stops[0].forced=true;if(lock.first)picked.stops[0].firstStop=true}
    return packPlan(stops.concat(picked.stops),cost+picked.cost,picked.soc,picked.t,pen)}
   let applied;
   if(lock.leaveClock!=null)applied=chargeUntil(lock.site,cursor.soc,cursor.t,lock.leaveClock,o,pen,{pinned:!!lock.pin});
@@ -195,7 +200,7 @@ function runLocks(near,o,from,locks,pen){let cursor={mile:from.mile,soc:from.soc
    if(L0==null)return {error:`${lock.site.name} is about ${Math.round(dist)} miles from the destination. Even a 100% charge there is not enough to arrive with ${o.buf}% battery. Pick a closer last stop, or clear Last stop.`};
    applied=chargeAt(lock.site,cursor.soc,cursor.t,Math.max(L0,cursor.soc),o,pen,{pinned:true})}
   else applied=chargeAt(lock.site,cursor.soc,cursor.t,lock.target,o,pen,{override:lock.target!=null,override_pct:lock.target,pinned:!!lock.pin});
-  if(applied.error)return applied;stops.push(applied.stop);cost+=applied.cost;cursor={mile:lock.site.mile,soc:applied.soc,t:applied.t};
+  if(applied.error)return applied;if(lock.forced)applied.stop.forced=true;if(lock.first)applied.stop.firstStop=true;stops.push(applied.stop);cost+=applied.cost;cursor={mile:lock.site.mile,soc:applied.soc,t:applied.t};
   if(lock.pin)return finishPin(stops,cost,cursor,o,pen,applied.stop)}
  return finishOpen(near,o,cursor,stops,cost,pen)}
 function pinDrive(o){if(o.finish&&o.pin&&o.finish.site.id!=o.pin.site.id){const gap=o.finish.site.mile-o.pin.site.mile;return gap>0.5?gap:(o.pin.toFinish!=null?o.pin.toFinish:Math.max(o.finish.toDest,0))}return o.pin.toDest}

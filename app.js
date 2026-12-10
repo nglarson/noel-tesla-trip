@@ -76,7 +76,7 @@ function renderRates(){const el=$('rates');if(!el||!histReady)return;const price
  if(off.length)parts.push('<div class="rgrp">Off-peak only</div>'+off.map(s=>s.html).join(''));
  if(extra.length)parts.push('<div class="rgrp">Your saved prices</div>'+extra.map(s=>s.html).join(''));
  el.innerHTML=parts.join('')||'<div class="muted">No rates yet.</div>'}
-function refreshLastSearch(){if($('last')&&!pinSel&&$('last').value.trim().length>1)renderLastSug($('last').value)}
+function refreshLastSearch(){if($('last')&&!pinSel&&$('last').value.trim().length>1)renderLastSug($('last').value);if($('first')&&!firstSel&&$('first').value.trim().length>1)renderFirstSug($('first').value)}
 async function loadSites(){const c=LS.get('ttp_sites',null);
  if(c){SITES=c.sites;$('sinfo').textContent=`${SITES.length} sites, updated ${c.generated}`;refreshLastSearch();return}
  const j=await (await fetch('sites.json')).json();SITES=j.sites;$('sinfo').textContent=`${SITES.length} sites (bundled ${j.generated})`;refreshLastSearch()}
@@ -104,7 +104,7 @@ function showSug(k,g){const el=$(k+'s');el.innerHTML='';if(g.length<2)return;el.
 ['s','d'].forEach(k=>$(k).addEventListener('input',()=>{clearTimeout(debT[k]);$(k+'s').innerHTML='';
  debT[k]=setTimeout(()=>{if($(k).value.trim().length>3)resolve(k).catch(()=>{})},1500)}));// debounced: one lookup after typing stops
 // ---- last-stop picker (local Supercharger search; known off-peak price first)
-let pinSel=null,lastHits=[],stopOverrides={};
+let pinSel=null,firstSel=null,midPins=[],avoidIds=[],lastHits=[],firstHits=[],stopOverrides={};
 function locksFromOverrides(){return Object.entries(stopOverrides).map(([id,s])=>{if(!s)return null;if(s.mode==='leave'&&s.clock!=null)return {id:+id,leaveClock:+s.clock};if(s.pct!=null&&isFinite(+s.pct))return {id:+id,target:+s.pct};return null}).filter(Boolean)}
 function tagOverrides(stops){if(!stops)return;for(const s of stops){const o=stopOverrides[String(s.id)];if(!o)continue;s.override=true;if(o.mode==='pct')s.override_pct=o.pct;if(o.mode==='leave')s.leave_clock=o.clock}}
 function cheapRate(id){const p=loadPrices()[id]||builtinPrice(id);if(!p||!Array.isArray(p.hourly))return null;const k=p.hourly.filter(x=>x!=null&&isFinite(+x));return k.length?Math.min(...k):null}
@@ -125,6 +125,21 @@ function selectPin(p){if(!p||p.id==null||!p.name){clearPin();return}
  const rate=p.rate!=null?+p.rate:cheapRate(pinSel.id);$('lastchip').hidden=false;
  $('lastchip').innerHTML=`<span><b>${esc(p.name)}</b>${rate!=null?` · off-peak $${(+rate).toFixed(2)}/kWh`:''}</span><button type="button" class="sm ghost" id="lastclr">Clear</button>`}
 function clearPin(){pinSel=null;$('last').value='';$('lasts').innerHTML='';$('lastchip').hidden=true;$('lastchip').innerHTML=''}
+function renderFirstSug(q){const el=$('firsts');firstHits=searchStations(q);const query=String(q||'').trim();
+ if(query.length<2){el.innerHTML='';return}
+ if(!firstHits.length){el.innerHTML='<div class="hit">No Supercharger matches. Try a city name.</div>';return}
+ const cheap=firstHits.find(h=>h.rate!=null);
+ el.innerHTML=firstHits.map(h=>{const price=h.rate==null?'Price unknown':`<span class="cheap">Off-peak $${h.rate.toFixed(2)}/kWh</span>${cheap&&h.id===cheap.id&&firstHits.length>1?' · cheapest known':''}`;
+  return `<div class="hit" data-sid="${h.id}">${esc(h.name)}<small>${price}${h.used?' · charged here before':''}</small></div>`}).join('')}
+function selectFirst(p){if(!p||p.id==null||!p.name){clearFirst();return}
+ firstSel={id:+p.id,name:p.name,lat:+p.lat,lon:+p.lon};$('first').value=p.name;$('firsts').innerHTML='';
+ const rate=p.rate!=null?+p.rate:cheapRate(firstSel.id);$('firstchip').hidden=false;
+ $('firstchip').innerHTML=`<span><b>${esc(p.name)}</b>${rate!=null?` · off-peak $${(+rate).toFixed(2)}/kWh`:''}</span><button type="button" class="sm ghost" id="firstclr">Clear</button>`}
+function clearFirst(){firstSel=null;$('first').value='';$('firsts').innerHTML='';$('firstchip').hidden=true;$('firstchip').innerHTML=''}
+$('first').addEventListener('input',()=>{if(firstSel&&$('first').value!==firstSel.name){firstSel=null;$('firstchip').hidden=true;$('firstchip').innerHTML=''}renderFirstSug($('first').value)});
+$('first').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(firstHits[0])selectFirst(firstHits[0])}});
+$('firsts').addEventListener('click',e=>{const row=e.target.closest('[data-sid]');if(!row)return;const h=firstHits.find(x=>x.id==row.dataset.sid);if(h){selectFirst(h);$('first').blur()}});
+$('firstchip').addEventListener('click',e=>{if(e.target.closest('#firstclr'))clearFirst()});
 $('last').addEventListener('input',()=>{if(pinSel&&$('last').value!==pinSel.name){pinSel=null;$('lastchip').hidden=true;$('lastchip').innerHTML=''}renderLastSug($('last').value)});
 $('last').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(lastHits[0])selectPin(lastHits[0])}});
 $('lasts').addEventListener('click',e=>{const row=e.target.closest('[data-sid]');if(!row)return;const h=lastHits.find(x=>x.id==row.dataset.sid);if(h){selectPin(h);$('last').blur()}});
@@ -144,15 +159,30 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
  if(buf>=chg)return {error:`Min. battery at each stop (${buf}%) is too high — it must be below Charge to (${chg}%). Try 10–20%. To charge at your destination, use the Finish at a Supercharger option.`,sites:[]};
  if(buf>=batt)return {error:`Min. battery at each stop (${buf}%) is at or above your current battery (${batt}%). Try 10–20%. To charge at your destination, use the Finish at a Supercharger option.`,sites:[]};
  const n=new Date();let dep=p.depart_hour===''?n.getHours()+n.getMinutes()/60:Planner.parseTime(p.depart_hour);if(dep==null||isNaN(dep))return {error:'Departure time not understood. Try 22:30 or 10:30 PM.',sites:[]};
- const direct=await osrmRoute([a,b]);let route=direct,pinSite=null;
- if(p.pin&&p.pin.id!=null&&String(p.pin.id)!==''){const raw=SITES.find(s=>s[0]==p.pin.id);
-  if(!raw)return {error:`That Supercharger (#${p.pin.id}) isn't in the station list anymore. Search again, or clear Last stop.`,sites:[]};
-  pinSite={id:raw[0],name:raw[1],lat:raw[2],lon:raw[3],stalls:raw[4],kw:raw[5]};
-  const tr=traceRoute(direct.coords),pr=snapRoute(tr.pts,tr.cum,pinSite.lat,pinSite.lon);
-  if(pr.off>35)return {route:direct.coords,sites:[],total_miles:+direct.total.toFixed(1),error:`${pinSite.name} is about ${Math.round(pr.off)} miles off this route, so it was not used as the last stop. Choose a Supercharger along the way, or clear Last stop.`};
-  let via;try{via=await osrmRoute([a,pinSite,b])}catch(e){return {route:direct.coords,sites:[],error:`Couldn't route through ${pinSite.name} (${e}). Clear Last stop or pick another station.`}}
-  const extra=via.total-direct.total;
-  if(extra>70)return {route:direct.coords,sites:[],total_miles:+direct.total.toFixed(1),error:`Going through ${pinSite.name} adds about ${Math.round(extra)} miles versus the direct route, so it was not used. Choose a station on the way, or clear Last stop.`};
+ const direct=await osrmRoute([a,b]);
+ const wants=[];
+ const addWant=(p0,role)=>{if(!p0||p0.id==null)return;const raw=SITES.find(s=>s[0]==p0.id);if(!raw)return {missing:p0};wants.push({id:raw[0],name:raw[1],lat:raw[2],lon:raw[3],stalls:raw[4],kw:raw[5],role})};
+ const missF=p.first&&addWant(p.first,'first'),missL=p.pin&&addWant(p.pin,'last');
+ if(missF&&missF.missing)return {error:`That Supercharger (#${missF.missing.id}) isn't in the station list anymore. Search again, or clear First stop.`,sites:[]};
+ if(missL&&missL.missing)return {error:`That Supercharger (#${missL.missing.id}) isn't in the station list anymore. Search again, or clear Last stop.`,sites:[]};
+ for(const m of p.mids||[]){const r0=addWant(m,'mid');if(r0&&r0.missing)return {error:`Pinned stop #${r0.missing.id} isn't in the station list anymore. Remove it and plan again.`,sites:[]}}
+ let route=direct,ordered=[];
+ if(wants.length){const tr=traceRoute(direct.coords);
+  const placed=wants.map(w=>{const pr=snapRoute(tr.pts,tr.cum,w.lat,w.lon);return {...w,off:pr.off,along:pr.cum}});
+  for(const w of placed){if(w.off>35){const which=w.role==='first'?'first stop':w.role==='last'?'last stop':'pinned stop';
+   return {route:direct.coords,sites:[],total_miles:+direct.total.toFixed(1),error:`${w.name} is about ${Math.round(w.off)} miles off this route, so it was not used as the ${which}. Choose a Supercharger along the way, or clear it.`}}}
+  const first=placed.find(w=>w.role==='first'),last=placed.find(w=>w.role==='last'),mids=placed.filter(w=>w.role==='mid');
+  if(first&&last&&first.along>last.along+5)return {route:direct.coords,sites:[],error:`${first.name} is farther along this route than ${last.name}, so it can't be the first charging stop. Swap them, or clear one.`};
+  for(const m of mids){if(first&&m.along<first.along-5)return {route:direct.coords,sites:[],error:`${m.name} is before your first stop (${first.name}) on this route, so it was not added.`};
+   if(last&&m.along>last.along+5)return {route:direct.coords,sites:[],error:`${m.name} is past your last stop (${last.name}) on this route, so it was not added.`}}
+  if(first&&last&&first.id==last.id)ordered=[{...first,role:'both'}];
+  else{if(first)ordered.push(first);
+   ordered=ordered.concat(mids.filter(m=>(!first||m.along>=first.along-1)&&(!last||m.along<=last.along+1)).sort((x,y)=>x.along-y.along));
+   if(last&&(!ordered.length||ordered[ordered.length-1].id!=last.id))ordered.push(last)}
+  const seen=new Set();ordered=ordered.filter(w=>seen.has(w.id)?false:(seen.add(w.id),true));
+  let via;try{via=await osrmRoute([a,...ordered,b])}catch(e){return {route:direct.coords,sites:[],error:`Couldn't route through ${ordered.map(w=>w.name.split(',')[0]).join(', ')} (${e}). Clear a pinned stop and try again.`}}
+  const extra=via.total-direct.total,allow=70+Math.max(0,ordered.length-1)*25;
+  if(extra>allow)return {route:direct.coords,sites:[],total_miles:+direct.total.toFixed(1),error:`Going through ${ordered.map(w=>w.name.split(',')[0]).join(', ')} adds about ${Math.round(extra)} miles versus the direct route, so ${ordered.length>1?'those stops were':'it was'} not used.`};
   route=via}
  const coords=route.coords,total=route.total,speed=route.speed,r={duration:route.duration},{pts,cum}=traceRoute(coords);
  let mnLa=1e9,mxLa=-1e9,mnLo=1e9,mxLo=-1e9;pts.forEach(([x,y])=>{mnLa=Math.min(mnLa,x);mxLa=Math.max(mxLa,x);mnLo=Math.min(mnLo,y);mxLo=Math.max(mxLo,y)});
@@ -169,14 +199,23 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
   const f=cand[0],kk=Math.cos(f.lat*Math.PI/180);let bi=0,bd=1e18;pts.forEach((q,i)=>{const v=(q[0]-f.lat)**2+((q[1]-f.lon)*kk)**2;if(v<bd){bd=v;bi=i}});
   const off=hav(pts[bi],[f.lat,f.lon]);const {dd,min,...site}=f;site.mile=+(cum[bi]+off).toFixed(1);site.off=+off.toFixed(1);
   finish={site,to:+p.finish_to,toDest:dd*1.3}}
- let pin=null;
- if(pinSite){const pr=snapRoute(pts,cum,pinSite.lat,pinSite.lon);
-  const mile=+(pr.cum+pr.off).toFixed(1),off=+pr.off.toFixed(1),toDest=+Math.max(0,total-pr.cum+pr.off).toFixed(1);
-  const ps={...pinSite,mile,off,price:prices[pinSite.id]||builtinPrice(pinSite.id),open:openHrs(pinSite.id),guess:guessHrs(pinSite.id),used:histFor(pinSite.id).length};
-  const ex=near.find(s=>s.id==ps.id);if(ex){ex.mile=mile;ex.off=off}else near.push(ps);near.sort((x,y)=>x.mile-y.mile);
-  if(buf+toDest/rng*100>100)return {route:coords,sites:near,total_miles:+total.toFixed(1),drive_hours:+(r.duration/3600/Planner.SPEED_F).toFixed(1),dep,error:`${ps.name} is about ${Math.round(toDest)} miles from the destination. Even a 100% charge there is not enough to arrive with ${buf}% battery. Pick a closer last stop, or clear Last stop.`};
-  pin={site:ex||ps,toDest,toFinish:finish?hav([ps.lat,ps.lon],[finish.site.lat,finish.site.lon])*1.3:null}}
- const o={total,speed,rng,batt,kpm,buf,chg,max,dep,finish,pin},locks=locksFromOverrides();if(locks.length)o.locks=locks;
+ const placePin=w=>{const pr=snapRoute(pts,cum,w.lat,w.lon),mile=+(pr.cum+pr.off).toFixed(1),off=+pr.off.toFixed(1);
+  const ps={id:w.id,name:w.name,lat:w.lat,lon:w.lon,stalls:w.stalls,kw:w.kw,mile,off,price:prices[w.id]||builtinPrice(w.id),open:openHrs(w.id),guess:guessHrs(w.id),used:histFor(w.id).length};
+  const ex=near.find(s=>s.id==ps.id);if(ex){ex.mile=mile;ex.off=off;Object.assign(ex,ps,ex.price?{price:ex.price}:{})}else near.push(ps);return ex||ps};
+ for(const w of ordered)placePin(w);near.sort((x,y)=>x.mile-y.mile);
+ const keep=new Set(ordered.map(w=>String(w.id)));
+ if(avoidIds.length){for(let i=near.length-1;i>=0;i--)if(avoidIds.map(String).includes(String(near[i].id))&&!keep.has(String(near[i].id)))near.splice(i,1)}
+ let pin=null;const lastW=ordered.filter(w=>w.role==='last'||w.role==='both').pop();
+ if(lastW){const site=near.find(s=>s.id==lastW.id),toDest=+Math.max(0,total-(site.mile-site.off)+site.off).toFixed(1);
+  if(buf+toDest/rng*100>100)return {route:coords,sites:near,total_miles:+total.toFixed(1),drive_hours:+(r.duration/3600/Planner.SPEED_F).toFixed(1),dep,error:`${site.name} is about ${Math.round(toDest)} miles from the destination. Even a 100% charge there is not enough to arrive with ${buf}% battery. Pick a closer last stop, or clear Last stop.`};
+  pin={site,toDest,toFinish:finish?hav([site.lat,site.lon],[finish.site.lat,finish.site.lon])*1.3:null}}
+ const firstW=ordered.find(w=>w.role==='first'||w.role==='both');
+ const locks=[];const used=new Set();
+ const takeCharge=id=>{const hit=locksFromOverrides().find(l=>l.id==id);used.add(String(id));return hit||{}};
+ if(firstW){const c=takeCharge(firstW.id);locks.push({id:firstW.id,first:true,forced:true,target:c.leaveClock!=null?undefined:c.target,leaveClock:c.leaveClock})}
+ for(const w of ordered){if(w.role!=='mid')continue;const c=takeCharge(w.id);locks.push({id:w.id,forced:true,target:c.leaveClock!=null?undefined:c.target,leaveClock:c.leaveClock})}
+ for(const l of locksFromOverrides()){if(used.has(String(l.id)))continue;if(firstW){const fs=near.find(s=>s.id==firstW.id),st=near.find(s=>s.id==l.id);if(fs&&st&&st.mile<fs.mile-0.5)continue}locks.push(l)}
+ const o={total,speed,rng,batt,kpm,buf,chg,max,dep,finish,pin};if(locks.length)o.locks=locks;
  const R=Planner.optimize(near,o),base={route:coords,sites:near,total_miles:+total.toFixed(1),drive_hours:+(r.duration/3600/Planner.SPEED_F).toFixed(1),dep};
  if(R.error)return {...base,error:R.error};tagOverrides(R.stops);
  const cur={...base,...R,alts:Planner.alternatives(near,R,o),ctx:{near,o}},S=Planner.bestDeparture(near,o,R);
@@ -221,10 +260,12 @@ function renderPlan(r){const s=lastPick&&lastPick.s||{},d=lastPick&&lastPick.d||
  const nav=o=>`<div class="nav"><a class="car" href="${appleURL(o.lat,o.lon,o.name+' Tesla Supercharger')}" target="_blank" rel="noopener">🚗 Send to car</a> <a class="gm" href="${gmURL(o.lat,o.lon)}" target="_blank" rel="noopener">Google Maps</a></div>`;
  const btn=o=>nav(o)+`<button class="sm" data-id="${o.id}" data-name="${esc(o.name)}">${o.price&&!o.price.builtin?'Edit':'Add'} prices</button>`;
  const altLeave=a=>a.eta+Planner.chargeHours(a.kwh,a.arrive_pct,a.target_pct,a.kw);
- const cards=(x,alts,edit)=>x.stops.map((o,i)=>`<div class="card"><div class="opt best"><b>${o.pinned?'📌 Last stop':o.final?'🏁 Final stop':'Stop '+(i+1)}: ${esc(o.name)}</b> (mile ${o.mile}, ${o.off} mi off route)<br>${o.used?badge(o.id)+'<br>':''}
+ const stationActs=(o,i,alts)=>{const list=(alts&&alts[i]||[]).filter(a=>a.id!=o.id&&!a.closed).slice(0,6);
+  return `<div class="stopacts"><button type="button" class="sm" data-change="${o.id}">Change station</button><button type="button" class="sm ghost" data-remove="${o.id}">Remove stop</button></div><div class="chgbox" id="box${o.id}" hidden><input class="chgfind" data-find="${o.id}" placeholder="Search a replacement" autocomplete="off" enterkeyhint="search"><div class="sug" id="find${o.id}"></div>${list.length?list.map(a=>`<button type="button" class="sm ghost pickst" data-use="${a.id}" data-for="${o.id}" data-name="${esc(a.name)}" data-lat="${a.lat}" data-lon="${a.lon}">${esc(a.name)}</button>`).join(''):'<div class="muted">Search for a station. Nothing else on this leg is in range.</div>'}</div>`};
+ const cards=(x,alts,edit)=>x.stops.map((o,i)=>`<div class="card"><div class="opt best"><b>${o.pinned?'📌 Last stop':o.firstStop?'📌 First stop':o.forced?'📌 Stop '+(i+1):'Stop '+(i+1)}: ${esc(o.name)}</b> (mile ${o.mile}, ${o.off} mi off route)<br>${o.used?badge(o.id)+'<br>':''}
  Arrive ${T(o.eta)} at ${o.arrive_pct}%<br>${edit?stopEditor(o):`Leave ${T(o.leave_abs!=null?o.leave_abs:o.eta_abs+o.charge_h)} with ${o.target_pct}%<br>`}<b>${o.kwh} kWh</b> · ${rateTxt(o)} · <b>$${o.cost.toFixed(2)}${o.rate_est?' (est.)':''}</b>
  ${o.pinned&&!(o.kwh>0)?'<div class="muted">No charge needed — battery already covers the destination with your minimum left.</div>':''}
- ${o.full_note?`<div class="muted">🔋 ${esc(o.full_note)}</div>`:''}${o.leg_warn?`<div class="warnb">⚠️ ${esc(o.leg_warn)}</div>`:''}${o.cap_note?`<div class="warnb">🔋 ${esc(o.cap_note)}</div>`:''}${o.warn?`<div class="warnb">⚠️ ${esc(o.warn)}</div>`:''}${o.open_note?`<div class="muted">🕗 ${esc(o.open_note)}</div>`:''}${congNote(o.id)}${o.price?`<div class="muted">Cheapest window: ${Planner.windows(o.price.hourly.map(v=>v??1e9))[1].join(', ')}</div>`:''}${btn(o)}</div>
+ ${o.full_note?`<div class="muted">🔋 ${esc(o.full_note)}</div>`:''}${o.leg_warn?`<div class="warnb">⚠️ ${esc(o.leg_warn)}</div>`:''}${o.cap_note?`<div class="warnb">🔋 ${esc(o.cap_note)}</div>`:''}${o.warn?`<div class="warnb">⚠️ ${esc(o.warn)}</div>`:''}${o.open_note?`<div class="muted">🕗 ${esc(o.open_note)}</div>`:''}${congNote(o.id)}${o.price?`<div class="muted">Cheapest window: ${Planner.windows(o.price.hourly.map(v=>v??1e9))[1].join(', ')}</div>`:''}${btn(o)}${edit?stationActs(o,i,x.alts):''}</div>
  ${alts&&!o.pinned?`<details><summary>Other stations for this leg (${x.alts[i].length})</summary>${x.alts[i].filter(a=>a.id!=o.id).map(a=>`<div class="opt"><b>${esc(a.name)}</b> (mile ${a.mile}, ${a.off} mi off route)<br>${a.used?badge(a.id)+'<br>':''}
  Arrive ${T(a.eta)} at ${a.arrive_pct}% → ${a.target_pct}% · Leave ${T(altLeave(a))}<br>${a.kwh} kWh · ${rateTxt(a)} · $${a.cost.toFixed(2)}${a.rate_est?' (est.)':''}${a.closed_note?`<div class="warnb">🚫 ${esc(a.closed_note)}</div>`:''}${a.warn&&!a.closed?`<div class="warnb">⚠️ ${esc(a.warn)}</div>`:''}${congNote(a.id)}<br>${btn(a)}</div>`).join('')||'<div class="muted">No other stations in range.</div>'}</details>`:''}</div>`).join('');
  const tot=`<div class="card"><b>Trip total: est. $${r.total_cost.toFixed(2)}${r.has_est?' (includes estimates)':''}</b> · Arrive ${dest} ~${T(r.arrive_time)} with ~${r.arrive_pct}% battery left<div class="muted">Prices are estimates; confirm in the car before charging.</div></div>`;
@@ -233,11 +274,13 @@ function renderPlan(r){const s=lastPick&&lastPick.s||{},d=lastPick&&lastPick.d||
  const hint=`<div class="muted hint">Tap Send to car → Share → Tesla. Send the first stop; add later stops in the car as you go.</div>`;
  const dnav=d.lat!=null?`<div class="card"><b>Destination: ${dest}</b> · Arrive ${T(r.arrive_time)} at ~${r.arrive_pct}%<div class="nav"><a class="car" href="${appleURL(d.lat,d.lon,($('d').value||'Destination').split(',')[0])}" target="_blank" rel="noopener">🚗 Send destination to car</a> <a class="gm" href="${gmURL(d.lat,d.lon)}" target="_blank" rel="noopener">Google Maps</a></div></div>`:'';
  const editSave=editingId?'<div class="card"><button type="button" data-act="save">Save changes</button><button type="button" class="ghost" data-act="saveas">Save as new trip</button></div>':'';
- $('out').innerHTML=cards(r,true,true)+hint+dnav+tot+oth+editSave;$('save').hidden=!!editingId||!r.stops}
+ const addBox='<div class="card" id="addcard"><button type="button" class="sm" id="addstop">+ Add a charging stop</button><div id="addbox" hidden><input id="addfind" placeholder="Search a city or Supercharger" autocomplete="off" enterkeyhint="search"><div id="adds" class="sug"></div></div></div>';
+ $('out').innerHTML=cards(r,true,true)+addBox+hint+dnav+tot+oth+editSave;$('save').hidden=!!editingId||!r.stops}
 async function go(){showMsg('Planning…',false);$('save').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';last=null;planKey=null;try{
+ if($('first').value.trim()&&!(firstSel&&$('first').value===firstSel.name)){showMsg('Pick a first stop from the list, or clear the search box.',true);return}
  if($('last').value.trim()&&!(pinSel&&$('last').value===pinSel.name)){showMsg('Pick a last stop from the list, or clear the search box.',true);return}
  if(!SITES.length)await loadSites();const s=await resolve('s'),d=await resolve('d');lastPick={s,d};
- const r=await plan({start:s,dest:d,range:$('rng').value,battery:$('bat').value,kwh_per_mile:$('kpm').value,buffer:$('buf').value,charge_to:$('to').value,max_charge:$('mx').value,finish:$('fin').checked,finish_to:$('finto').value,depart_hour:$('dep').value.trim(),pin:pinSel});
+ const r=await plan({start:s,dest:d,range:$('rng').value,battery:$('bat').value,kwh_per_mile:$('kpm').value,buffer:$('buf').value,charge_to:$('to').value,max_charge:$('mx').value,finish:$('fin').checked,finish_to:$('finto').value,depart_hour:$('dep').value.trim(),pin:pinSel,first:firstSel,mids:midPins});
  if(r.error){renderPlan(r);return}last=r;planKey=formKey();showMsg('',false);renderPlan(r);document.title='Tesla Trip Planner – done'}catch(e){showMsg('Error: '+e,true)}}
 $('go').onclick=go;
 const finUI=()=>{$('finrow').hidden=!$('fin').checked};$('fin').onchange=finUI;finUI();
@@ -297,8 +340,30 @@ function resetCharge(id){if(!last||!last.ctx)return;const prev=stopOverrides[Str
  if(res.error){if(prev)stopOverrides[String(id)]=prev;showMsg(res.error,true);renderPlan(last);return}
  last=res;planKey=formKey();showMsg('Reset that stop to automatic and replanned the rest.',false);renderPlan(last)}
 function useDeparture(hour){$('dep').value=fh(hour);go()}
-$('out').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b)openPrice(+b.dataset.id,b.dataset.name);
- const r=e.target.closest('button[data-reset]');if(r)resetCharge(r.dataset.reset)});
+function siteRec(p){return {id:+p.id,name:p.name,lat:+p.lat,lon:+p.lon}}
+function swapStop(oldId,site){const rec=siteRec(site);oldId=+oldId;if(rec.id===oldId)return;
+ avoidIds=avoidIds.filter(id=>id!=rec.id);
+ if(firstSel&&firstSel.id==oldId){firstSel=rec;selectFirst({...rec,rate:cheapRate(rec.id)})}
+ else if(pinSel&&pinSel.id==oldId){pinSel=rec;selectPin({...rec,rate:cheapRate(rec.id)})}
+ else{midPins=midPins.filter(p=>p.id!=oldId&&p.id!=rec.id);midPins.push(rec)}
+ if(!avoidIds.includes(oldId))avoidIds.push(oldId);go()}
+function removeStop(id){id=+id;if(firstSel&&firstSel.id==id)clearFirst();if(pinSel&&pinSel.id==id)clearPin();midPins=midPins.filter(p=>p.id!=id);if(!avoidIds.includes(id))avoidIds.push(id);go()}
+function addPinned(site){const rec=siteRec(site);avoidIds=avoidIds.filter(id=>id!=rec.id);
+ if((firstSel&&firstSel.id==rec.id)||(pinSel&&pinSel.id==rec.id)||midPins.some(p=>p.id==rec.id)){showMsg(rec.name+' is already pinned.',false);return}
+ midPins.push(rec);go()}
+$('out').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b&&!b.dataset.change&&!b.dataset.remove&&!b.dataset.use)openPrice(+b.dataset.id,b.dataset.name);
+ const r=e.target.closest('button[data-reset]');if(r){resetCharge(r.dataset.reset);return}
+ const ch=e.target.closest('button[data-change]');if(ch){const box=$('box'+ch.dataset.change);if(box)box.hidden=!box.hidden;return}
+ const rm=e.target.closest('button[data-remove]');if(rm){removeStop(rm.dataset.remove);return}
+ const use=e.target.closest('button[data-use]');if(use){swapStop(use.dataset.for,{id:use.dataset.use,name:use.dataset.name,lat:use.dataset.lat,lon:use.dataset.lon});return}
+ if(e.target.id==='addstop'){const box=$('addbox');box.hidden=!box.hidden;if(!box.hidden)$('addfind').focus();return}
+ const hit=e.target.closest('.chgbox .hit, #adds .hit');if(!hit)return;
+ const box=hit.closest('.sug'),h=(box&&box._hits||[]).find(x=>x.id==hit.dataset.sid);if(!h)return;
+ if(hit.closest('#adds'))addPinned(h);else swapStop(hit.dataset.for,h)});
+$('out').addEventListener('input',e=>{const f=e.target.closest('input[data-find], #addfind');if(!f)return;
+ const hits=searchStations(f.value),box=f.id==='addfind'?$('adds'):$('find'+f.dataset.find);if(!box)return;box._hits=hits;
+ const cheap=hits.find(h=>h.rate!=null);
+ box.innerHTML=hits.map(h=>`<div class="hit" data-sid="${h.id}" data-for="${f.dataset.find||''}">${esc(h.name)}<small>${h.rate==null?'Price unknown':`<span class="cheap">Off-peak $${h.rate.toFixed(2)}/kWh</span>${cheap&&h.id===cheap.id&&hits.length>1?' · cheapest known':''}`}</small></div>`).join('')||'<div class="hit">No match.</div>'});
 $('out').addEventListener('change',e=>{const inp=e.target.closest('input[data-chg]');if(inp)applyCharge(inp.dataset.chg,inp.value);
  const lv=e.target.closest('input[data-leave]');if(lv)applyLeave(lv.dataset.leave,lv.value)});
 $('sum').addEventListener('click',e=>{const b=e.target.closest('[data-use-hour]');if(b)useDeparture(+b.dataset.useHour)});
@@ -336,6 +401,9 @@ let lastPick=null,editingId=null,planKey=null;
 const FIELDS=['s','d','rng','bat','kpm','buf','to','mx','dep','finto'],CHK=['fin'];
 const loadTrips=()=>{const t=LS.get('ttp_trips',[]);return Array.isArray(t)?t:[]},saveTrips=t=>{LS.set('ttp_trips',t);renderTrips()};
 function readInputs(){const o={};FIELDS.forEach(k=>o[k]=$(k).value);CHK.forEach(k=>o[k]=!!$(k).checked);
+ o.first_stop=firstSel?{id:firstSel.id,name:firstSel.name,lat:firstSel.lat,lon:firstSel.lon}:null;
+ o.mid_stops=midPins.map(p=>({id:p.id,name:p.name,lat:p.lat,lon:p.lon}));
+ o.avoid_stops=avoidIds.slice();
  o.last_stop=pinSel?{id:pinSel.id,name:pinSel.name,lat:pinSel.lat,lon:pinSel.lon}:null;
  o.charge_overrides=Object.entries(stopOverrides).filter(([,s])=>s&&s.mode==='pct'&&s.pct!=null).map(([id,s])=>({id:+id,pct:+s.pct}));
  o.leave_overrides=Object.entries(stopOverrides).filter(([,s])=>s&&s.mode==='leave'&&s.clock!=null).map(([id,s])=>({id:+id,leave:fh(s.clock)}));return o}
@@ -354,7 +422,10 @@ function deleteTrip(id){const t=loadTrips().filter(x=>x.id!=id);saveTrips(t)}
 function fillTrip(id){const x=loadTrips().find(y=>y.id==id);if(!x)return null;const v=x.inputs||{};
  FIELDS.forEach(k=>{if(v[k]!=null)$(k).value=v[k]});CHK.forEach(k=>{$(k).checked=!!v[k]});finUI();
  ['s','d'].forEach(k=>{$(k+'s').innerHTML='';const g=x.geo&&x.geo[k];if(g)pick[k]={...g,q:$(k).value};else delete pick[k]});
+ if(v.first_stop&&v.first_stop.id!=null&&v.first_stop.name)selectFirst(v.first_stop);else clearFirst();
  if(v.last_stop&&v.last_stop.id!=null&&v.last_stop.name)selectPin(v.last_stop);else clearPin();
+ midPins=Array.isArray(v.mid_stops)?v.mid_stops.filter(p=>p&&p.id!=null&&p.name).map(p=>({id:+p.id,name:p.name,lat:+p.lat,lon:+p.lon})):[];
+ avoidIds=Array.isArray(v.avoid_stops)?v.avoid_stops.map(Number).filter(n=>isFinite(n)):[];
  stopOverrides={};if(Array.isArray(v.charge_overrides))v.charge_overrides.forEach(c=>{if(c&&c.id!=null&&isFinite(+c.pct)&&+c.pct>=1&&+c.pct<=100)stopOverrides[String(c.id)]={mode:'pct',pct:Math.round(+c.pct)}});
  if(Array.isArray(v.leave_overrides))v.leave_overrides.forEach(c=>{const clock=c&&c.leave!=null?Planner.parseTime(c.leave):null;if(c&&c.id!=null&&clock!=null&&!isNaN(clock))stopOverrides[String(c.id)]={mode:'leave',clock}});
  return x}
@@ -363,25 +434,29 @@ function startEdit(id){const x=fillTrip(id);if(!x)return;editingId=id;$('tname')
  showMsg('Opened in the form. Change anything, tap Plan trip, then Save changes.',false);renderTrips();
  if($('editbar').scrollIntoView)$('editbar').scrollIntoView({block:'start'})}
 function stopEdit(){editingId=null;$('editbar').hidden=true;showMsg('Stopped editing. Save trip will create a new one.',false);$('save').hidden=!(last&&last.stops);renderTrips()}
+let flashId=null,flashWord='';
+function formatWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(+d))return String(iso).slice(0,16).replace('T',' ');
+ return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
+function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;layer.clearLayers();last=null;flashId=id;flashWord=word;renderTrips();
+ const sc=$('tripsc');if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'})}
 function saveChanges(){if(!editingId)return;const t=loadTrips(),i=t.findIndex(x=>x.id==editingId);
  if(i<0){showMsg('That saved trip is no longer on this phone. Use Save as new trip.',true);return}
- const name=($('tname').value||'').trim()||t[i].name||defName(),fresh=freshPlan();
- t[i]=tripRecord(name,t[i]);saveTrips(t);$('tname').value=name;
- showMsg(fresh?`Updated "${name}".`:`Updated "${name}". Plan the trip to refresh the stop list.`,false)}
+ const name=($('tname').value||'').trim()||t[i].name||defName();
+ const rec=tripRecord(name,t[i]);t[i]=rec;saveTrips(t);collapseAfterSave(rec.id,'Updated')}
 function saveAsNew(){const base=($('tname').value||'').trim()||defName(),orig=editingId&&loadTrips().find(x=>x.id==editingId);
- const n=prompt('Name the new trip',orig&&orig.name===base?base+' copy':base);if(n===null)return;const rec=saveTrip(n);
- showMsg(`Saved new trip "${rec.name}". The original was not changed.`,false)}
+ const n=prompt('Name the new trip',orig&&orig.name===base?base+' copy':base);if(n===null)return;const rec=saveTrip(n);collapseAfterSave(rec.id,'Saved')}
 function renderTrips(){const t=loadTrips(),el=$('trips');$('tcount').textContent=t.length?`(${t.length})`:'';
  if(!t.length){el.innerHTML='<div class="muted">No saved trips yet. Plan a trip, then tap Save trip.</div>';return}
- el.innerHTML=t.map(x=>{const s=x.summary||{};const d=(s.saved||'').slice(0,10);const pin=x.inputs&&x.inputs.last_stop&&x.inputs.last_stop.name;
-  return `<div class="trip${x.id===editingId?' on':''}"><b>${esc(x.name)}</b><div class="muted">${s.leave?'Leave '+esc(s.leave)+' · ':''}${s.total!=null?'est. $'+(+s.total).toFixed(2)+' · ':''}${(s.stops||[]).length} stop(s)${(s.stops||[]).length?': '+esc(s.stops.map(n=>n.split(',')[0]).join(' → ')):''}${pin?`<br>Last stop: ${esc(pin)}`:''}<br>Saved ${esc(d)}</div>
+ el.innerHTML=t.map(x=>{const s=x.summary||{};const pin=x.inputs&&x.inputs.last_stop&&x.inputs.last_stop.name;const first=x.inputs&&x.inputs.first_stop&&x.inputs.first_stop.name;
+  const badge=x.id===flashId?`<span class="flash">${esc(flashWord)}</span> `:'';
+  return `<div class="trip${x.id===editingId?' on':''}${x.id===flashId?' flashrow':''}" data-trip="${x.id}"><b>${esc(x.name)}</b><div class="muted">${badge}${s.leave?'Leave '+esc(s.leave)+' · ':''}${s.total!=null?'est. $'+(+s.total).toFixed(2)+' · ':''}${(s.stops||[]).length} stop(s)${(s.stops||[]).length?': '+esc(s.stops.map(n=>n.split(',')[0]).join(' → ')):''}${first?`<br>First stop: ${esc(first)}`:''}${pin?`<br>Last stop: ${esc(pin)}`:''}<br>${esc(formatWhen(s.saved))}</div>
   <div class="tacts"><button type="button" class="sm" data-t="edit" data-tid="${x.id}">Edit</button><button type="button" class="sm del" data-t="del" data-tid="${x.id}">Delete</button></div></div>`}).join('')}
 $('trips').addEventListener('click',e=>{const b=e.target.closest('button[data-tid]');if(!b)return;const id=b.dataset.tid,x=loadTrips().find(y=>y.id==id);if(!x)return;
  if(b.dataset.t=='edit')startEdit(id);
  else if(b.dataset.t=='del'){if(confirm(`Delete saved trip "${x.name}"?`)){deleteTrip(id);if(editingId==id)stopEdit()}}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;
  if(b.dataset.act==='save')saveChanges();else if(b.dataset.act==='saveas')saveAsNew();else if(b.dataset.act==='cancel')stopEdit()});
-$('save').onclick=()=>{const n=prompt('Name this trip',defName());if(n===null)return;const rec=saveTrip(n);showMsg(`Saved "${rec.name}".`,false)};
+$('save').onclick=()=>{if(editingId){saveChanges();return}const n=prompt('Name this trip',defName());if(n===null)return;const rec=saveTrip(n);collapseAfterSave(rec.id,'Saved')};
 $('rev').onclick=()=>{const a=$('s').value;$('s').value=$('d').value;$('d').value=a;const ps=pick.s;pick.s=pick.d;pick.d=ps;['s','d'].forEach(k=>{if(!pick[k])delete pick[k];$(k+'s').innerHTML=''})};
 renderTrips();
 applyPricePush();showCount();loadHist();loadSites().then(()=>{if(P.get('auto'))go()});
