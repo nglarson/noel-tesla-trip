@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pool Care</title>
+<meta name="theme-color" content="#0b3a4a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pool Care">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Pool Care</h1>
+  <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a></div>
+</header>
+<div class="wrap">
+  <form class="card" id="form">
+    <h2>Pool and test</h2>
+    <label for="vol">Pool volume (gallons)</label>
+    <input id="vol" type="number" inputmode="decimal" min="100" step="100" value="20000">
+    <div class="row">
+      <div>
+        <label for="fc">Free chlorine (ppm)</label>
+        <input id="fc" type="number" inputmode="decimal" min="0" step="0.1" value="0">
+      </div>
+      <div>
+        <label for="ph">pH</label>
+        <input id="ph" type="number" inputmode="decimal" min="0" step="0.1" value="7.4">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="ta">Total alkalinity (ppm)</label>
+        <input id="ta" type="number" inputmode="decimal" min="0" step="1" value="100">
+      </div>
+      <div>
+        <label for="cya">CYA (ppm)</label>
+        <input id="cya" type="number" inputmode="decimal" min="0" step="1" value="40">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="th">Total hardness (ppm)</label>
+        <input id="th" type="number" inputmode="decimal" min="0" step="1" value="250">
+      </div>
+      <div>
+        <label for="tc">Total chlorine (ppm, optional)</label>
+        <input id="tc" type="number" inputmode="decimal" min="0" step="0.1" placeholder="optional">
+      </div>
+    </div>
+    <label class="chk"><input id="cloudy" type="checkbox"> Water is cloudy</label>
+    <label class="chk"><input id="peroxide" type="checkbox"> Switching sanitizer (consider peroxide)</label>
+    <label for="str">Liquid chlorine strength</label>
+    <select id="str">
+      <option value="12.5" selected>12.5%</option>
+      <option value="10">10%</option>
+    </select>
+    <label class="chk"><input id="half" type="checkbox"> Start with half if unsure</label>
+    <button type="button" id="save">Save this test</button>
+  </form>
+
+  <section class="card" id="meters">
+    <h2>Readings</h2>
+    <div id="pills" class="readings"></div>
+    <p class="muted" id="aim"></p>
+    <p class="muted">Total hardness changes slowly. Drain and refill, or a calcium increaser, is the usual fix. This plan does not dose it.</p>
+  </section>
+
+  <section class="card" id="plan">
+    <h2>Plan</h2>
+    <div id="steps"></div>
+  </section>
+
+  <section class="card">
+    <details id="safety">
+      <summary>Safety</summary>
+      <div class="why">
+        <p>One chemical at a time. Never mix chemicals together, in a bucket or in the pool.</p>
+        <p>Add chemicals to water. Never add water to acid or to a concentrated chemical.</p>
+        <p>Wear gloves and goggles. Keep kids and pets away while you pour.</p>
+        <p>Store chemicals apart, away from heat, and out of reach of children.</p>
+        <p>If you are unsure, add less, run the pump, and retest before adding more.</p>
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Test history</h2>
+    <p class="muted">Saved only on this phone.</p>
+    <div id="hist"></div>
+  </section>
+  <p class="foot"><a href="../">Tesla Trip Planner</a></p>
+</div>
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
