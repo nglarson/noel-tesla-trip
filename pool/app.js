@@ -92,16 +92,63 @@ function snapshotPlan(plan) {
   }));
 }
 
+const trash = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M8 7l1 12h6l1-12"/></svg>`;
+function stamp(at) {
+  return new Date(at).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+}
+let undoTimer = null, undoRun = null;
+function hideUndo() {
+  clearTimeout(undoTimer);
+  undoTimer = null;
+  undoRun = null;
+  $('toast').hidden = true;
+  $('toast').innerHTML = '';
+}
+function showUndo(label, restore) {
+  hideUndo();
+  undoRun = restore;
+  $('toast').hidden = false;
+  $('toast').innerHTML = `${esc(label)} - <button type="button" class="undo">Undo</button>`;
+  undoTimer = setTimeout(hideUndo, 6000);
+}
 function renderHist() {
   const list = LS.get(HIST, []);
+  $('delall').hidden = !list.length;
   if (!list.length) { $('hist').innerHTML = '<p class="muted">No saved tests yet.</p>'; return; }
   $('hist').innerHTML = list.map(item => {
-    const when = new Date(item.at);
-    const stamp = when.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+    const when = stamp(item.at);
     const r = item.readings;
     const doses = (item.plan || []).map(p => `${p.n}. ${esc(p.chemical)} ${esc(p.amount)}`).join('<br>');
-    return `<div class="hist"><b>${esc(stamp)}</b><br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div></div>`;
+    return `<div class="hist"><b>${esc(when)}</b><br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div><button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
   }).join('');
+}
+function deleteOne(id) {
+  const list = LS.get(HIST, []);
+  const i = list.findIndex(x => x.id === id);
+  if (i < 0) return;
+  const item = list[i];
+  const when = stamp(item.at);
+  if (!confirm(`Delete the test from ${when}?`)) return;
+  list.splice(i, 1);
+  LS.set(HIST, list);
+  renderHist();
+  showUndo('Test deleted', () => {
+    const cur = LS.get(HIST, []);
+    cur.splice(Math.min(i, cur.length), 0, item);
+    LS.set(HIST, cur);
+    renderHist();
+  });
+}
+function deleteAll() {
+  const list = LS.get(HIST, []);
+  if (!list.length) return;
+  if (!confirm('Delete all saved tests?')) return;
+  LS.set(HIST, []);
+  renderHist();
+  showUndo('All tests deleted', () => {
+    LS.set(HIST, list);
+    renderHist();
+  });
 }
 
 function saveTest() {
@@ -124,6 +171,17 @@ function saveTest() {
 $('form').addEventListener('input', () => { saveSettings(); render(); });
 $('form').addEventListener('change', () => { saveSettings(); render(); });
 $('save').addEventListener('click', saveTest);
+$('hist').addEventListener('click', e => {
+  const b = e.target.closest('[data-del]');
+  if (b) deleteOne(b.dataset.del);
+});
+$('delall').addEventListener('click', deleteAll);
+$('toast').addEventListener('click', e => {
+  if (!e.target.closest('.undo') || !undoRun) return;
+  const restore = undoRun;
+  hideUndo();
+  restore();
+});
 loadSettings();
 render();
 renderHist();
