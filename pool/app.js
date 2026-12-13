@@ -17,9 +17,22 @@ function read() {
     tc: $('tc').value,
     cloudy: $('cloudy').checked,
     peroxide: $('peroxide').checked,
-    strength: $('str').value,
+    strength: chlorinePercent(),
+    strengthChoice: $('str').value,
+    customPct: $('strpct').value,
     half: $('half').checked
   };
+}
+
+function chlorinePercent() {
+  if ($('str').value !== 'custom') return +$('str').value;
+  const n = +$('strpct').value;
+  if (!isFinite(n)) return 7.5;
+  return Math.min(15, Math.max(1, n));
+}
+
+function syncStrength() {
+  $('customrow').hidden = $('str').value !== 'custom';
 }
 
 function saveSettings() { LS.set(SET, read()); }
@@ -31,8 +44,13 @@ function loadSettings() {
   ['fc', 'ph', 'ta', 'cya', 'th', 'tc'].forEach(k => { if (s[k] != null) $(k).value = s[k]; });
   $('cloudy').checked = !!s.cloudy;
   $('peroxide').checked = !!s.peroxide;
-  if (s.strength) $('str').value = String(s.strength);
+  if (s.strengthChoice) $('str').value = String(s.strengthChoice);
+  else if (s.strength === 10 || s.strength === '10') $('str').value = '10';
+  else if (s.strength === 12.5 || s.strength === '12.5') $('str').value = '12.5';
+  else if (s.strength != null && s.strength !== '') { $('str').value = 'custom'; if (!$('strpct').value) $('strpct').value = s.strength; }
+  if (s.customPct != null && s.customPct !== '') $('strpct').value = s.customPct;
   $('half').checked = !!s.half;
+  syncStrength();
 }
 
 function tag(kind) {
@@ -168,8 +186,8 @@ function saveTest() {
   renderHist();
 }
 
-$('form').addEventListener('input', () => { saveSettings(); render(); });
-$('form').addEventListener('change', () => { saveSettings(); render(); });
+$('form').addEventListener('input', () => { syncStrength(); saveSettings(); render(); });
+$('form').addEventListener('change', () => { syncStrength(); saveSettings(); render(); });
 $('save').addEventListener('click', saveTest);
 $('hist').addEventListener('click', e => {
   const b = e.target.closest('[data-del]');

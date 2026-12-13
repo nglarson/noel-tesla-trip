@@ -101,7 +101,7 @@
     const volume = Math.max(0, +input.volume || BASE);
     const half = !!input.half;
     const scale = scaleOf(volume, half);
-    const strength = input.strength === 10 || input.strength === '10' ? 10 : 12.5;
+    const chlorine = chlorineSpec(input.strength);
     const r = {
       fc: num(input.fc),
       tc: num(input.tc),
@@ -212,10 +212,9 @@
         pumpAfter: 'If you add nothing, retest later the same day.'
       });
     } else if (isFinite(r.fc) && r.fc < aim.target) {
-      const per = strength === 10 ? 26 : 21;
-      const floz = (aim.target - r.fc) * per * scale;
+      const floz = (aim.target - r.fc) * chlorine.per * scale;
       const step = liquidStep({
-        key: 'fc', title: 'Free chlorine is below the CYA target', chemical: 'Liquid chlorine (' + strength + '%)',
+        key: 'fc', title: 'Free chlorine is below the CYA target', chemical: 'Liquid chlorine / bleach ' + chlorine.label,
         floz: floz,
         why: 'Liquid chlorine raises free chlorine. CYA decides how much you need: this water is aiming for ' + aim.target + ' ppm (' + aim.range + ').',
         how: 'Add it in the evening. Pour it slowly around the pool with the pump running.',
@@ -259,8 +258,18 @@
     }
 
     steps.forEach((s, i) => { s.n = i + 1; });
-    return {volume: volume, half: half, scale: scale, strength: strength, readings: r, aim: aim, status: st, steps: steps,
+    return {volume: volume, half: half, scale: scale, strength: chlorine.pct, readings: r, aim: aim, status: st, steps: steps,
       combined: isFinite(r.fc) && isFinite(r.tc) ? Math.round((r.tc - r.fc) * 10) / 10 : null};
+  }
+
+  function chlorineSpec(strength) {
+    const s = +strength;
+    const pct = isFinite(s) ? Math.min(15, Math.max(1, s)) : 12.5;
+    let per = 21 * (12.5 / pct);
+    if (Math.abs(pct - 10) < 0.001) per = 26;
+    else if (Math.abs(pct - 12.5) < 0.001) per = 21;
+    const label = (Math.round(pct * 100) / 100).toString() + '%';
+    return {pct: Math.round(pct * 100) / 100, per: per, label: label};
   }
 
   function num(v) {
@@ -309,5 +318,5 @@
     };
   }
 
-  return {build: build, roundQuarter: roundQuarter, fcAim: fcAim, statuses: statuses, BASE: BASE};
+  return {build: build, roundQuarter: roundQuarter, fcAim: fcAim, statuses: statuses, chlorineSpec: chlorineSpec, BASE: BASE};
 });
