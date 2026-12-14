@@ -136,7 +136,7 @@ function renderHist() {
   $('hist').innerHTML = list.map(item => {
     const when = stamp(item.at);
     const r = item.readings;
-    const doses = (item.plan || []).map(p => `${p.n}. ${esc(p.chemical)} ${esc(p.amount)}`).join('<br>');
+    const doses = (item.plan || []).map(p => `${p.n}. ${esc(p.chemical === 'Alum' ? 'Aluminum Sulfate (alum)' : p.chemical)} ${esc(p.amount)}`).join('<br>');
     return `<div class="hist"><b>${esc(when)}</b><br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div><button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
   }).join('');
 }
