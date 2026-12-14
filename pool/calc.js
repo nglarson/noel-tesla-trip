@@ -231,14 +231,14 @@
       const ready = closeEnough(r, aim) && !taBad && !phBad;
       const step = powderStep({
         key: 'alum', title: ready ? 'Water is cloudy' : 'Water is cloudy — later',
-        chemical: 'Alum',
+        chemical: 'Aluminum Sulfate (alum)',
         lb: lb, density: DENSITY.alum,
-        why: 'Alum grabs fine particles and drops them to the floor so you can vacuum them out.',
-        how: 'pH should be about 7.0–7.4. Dissolve the alum in a bucket and pour it evenly around the pool. Start around 5 lb on a 20,000-gallon pool (4–6 lb is normal, up to 8 lb if it is very cloudy).',
+        why: 'Aluminum sulfate grabs fine particles and drops them to the floor so you can vacuum them out.',
+        how: 'pH should be about 7.0–7.4. Dissolve the aluminum sulfate in a bucket and pour it evenly around the pool. Start around 5 lb on a 20,000-gallon pool (4–6 lb is normal, up to 8 lb if it is very cloudy).',
         after: 'Run the pump 1–2 hours, then turn the pump OFF and let it settle overnight (8–12 hours). The next day, vacuum to WASTE, refill, and rebalance.',
         waitKind: 'alum'
       });
-      if (!ready) provisional(step, 'Fix alkalinity, pH, and chlorine first. Add alum only if it is still cloudy after those retests.');
+      if (!ready) provisional(step, 'Fix alkalinity, pH, and chlorine first. Add aluminum sulfate only if it is still cloudy after those retests.');
       steps.push(step);
     }
 
