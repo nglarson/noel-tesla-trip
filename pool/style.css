@@ -44,3 +44,11 @@ summary{font-size:17px;font-weight:650;min-height:44px;display:flex;align-items:
 .toast{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#102027;color:#fff;border-radius:12px;padding:12px 14px;font-size:16px;box-shadow:0 4px 16px #0006}
 .toast[hidden]{display:none}
 .toast .undo{width:auto;min-height:44px;margin:0;padding:10px 16px;background:#7ee6f6;color:#0b3a4a;font-weight:700}
+.scanbtn{background:#0b3a4a}
+#scandlg{width:min(94vw,420px);max-height:min(92vh,760px);overflow:auto}
+#scanvideo,#scancanvas{width:100%;border-radius:12px;background:#111;margin-top:8px;touch-action:none}
+.guide{margin-top:8px;border:2px dashed #7ee6f6;border-radius:12px;color:#0b3a4a;text-align:center;padding:28px 8px;font-weight:650}
+.padrow{display:flex;gap:8px;align-items:center;margin-top:8px}
+.padrow input{flex:1}
+.padrow .tag{flex:none}
+.conf-low{outline:2px solid #b45309}

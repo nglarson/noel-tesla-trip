@@ -137,7 +137,8 @@ function renderHist() {
     const when = stamp(item.at);
     const r = item.readings;
     const doses = (item.plan || []).map(p => `${p.n}. ${esc(p.chemical === 'Alum' ? 'Aluminum Sulfate (alum)' : p.chemical)} ${esc(p.amount)}`).join('<br>');
-    return `<div class="hist"><b>${esc(when)}</b><br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div><button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
+    const via = item.scanned ? ' · scanned' : '';
+    return `<div class="hist"><b>${esc(when)}</b>${via}<br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div><button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
   }).join('');
 }
 function deleteOne(id) {
@@ -180,8 +181,10 @@ function saveTest() {
     volume: plan.volume,
     strength: plan.strength,
     half: plan.half,
+    scanned: fromScan,
     plan: snapshotPlan(plan)
   });
+  fromScan = false;
   LS.set(HIST, list.slice(0, 40));
   renderHist();
 }
@@ -200,6 +203,156 @@ $('toast').addEventListener('click', e => {
   hideUndo();
   restore();
 });
+let fromScan = false;
+let scanStream = null, scanMarks = null, scanView = null;
+const STRIP_KEY = 'pool_strip';
+function stripType() { return PoolScan.STRIPS[$('striptype').value] || PoolScan.STRIPS['6']; }
+function rememberStrip() { localStorage.setItem(STRIP_KEY, $('striptype').value); }
+function loadStrip() {
+  const id = localStorage.getItem(STRIP_KEY);
+  if (id && PoolScan.STRIPS[id]) $('striptype').value = id;
+}
+function stopCam() {
+  if (scanStream) scanStream.getTracks().forEach(t => t.stop());
+  scanStream = null;
+  $('scanvideo').hidden = true;
+  $('snap').hidden = true;
+}
+function defaultEnds(w, h) {
+  return {a: {x: w * 0.5, y: h * 0.12}, b: {x: w * 0.5, y: h * 0.88}};
+}
+function drawScan() {
+  const canvas = $('scancanvas');
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(scanView.image, 0, 0, canvas.width, canvas.height);
+  const dots = [scanMarks.a, scanMarks.b];
+  dots.forEach((p, i) => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+    ctx.fillStyle = i ? '#7ee6f6' : '#fff';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#0b3a4a';
+    ctx.stroke();
+  });
+  if (scanView.hits) {
+    scanView.hits.forEach(h => {
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 8, 0, Math.PI * 2);
+      ctx.strokeStyle = h.confidence === 'low' ? '#b45309' : '#157347';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    });
+  }
+}
+function showReview(hits) {
+  scanView.hits = hits;
+  drawScan();
+  const rows = hits.map(h => {
+    const low = h.confidence === 'low';
+    return `<label class="padrow"><span>${esc(h.label)}</span><input class="${low ? 'conf-low' : ''}" data-read="${esc(h.field)}" inputmode="decimal" value="${esc(h.value)}"><span class="tag ${low ? 'low' : 'ok'}">${low ? 'Check' : h.confidence}</span></label>${low ? '<p class="warn">Low confidence. Check or edit this pad.</p>' : ''}`;
+  }).join('');
+  $('scanreview').hidden = false;
+  $('scanreview').innerHTML = rows + '<p class="muted">Bromine is shown when the strip has that pad. Pool Care does not dose bromine.</p>';
+  $('scanuse').hidden = false;
+}
+function readCanvasImage() {
+  const canvas = $('scancanvas');
+  const ctx = canvas.getContext('2d');
+  const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const hits = PoolScan.scanStrip(frame.data, canvas.width, canvas.height, scanMarks, stripType());
+  showReview(hits);
+}
+function loadBitmap(bmp) {
+  const max = 1000;
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const w = Math.max(2, Math.round(bmp.width * scale));
+  const h = Math.max(2, Math.round(bmp.height * scale));
+  const canvas = $('scancanvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.hidden = false;
+  scanView = {image: bmp};
+  scanMarks = defaultEnds(w, h);
+  $('scanhint').hidden = false;
+  drawScan();
+  readCanvasImage();
+}
+async function onPhoto(file) {
+  const bmp = await createImageBitmap(file, {imageOrientation: 'from-image'});
+  stopCam();
+  loadBitmap(bmp);
+}
+function pointerPos(e) {
+  const canvas = $('scancanvas');
+  const r = canvas.getBoundingClientRect();
+  const src = e.touches ? e.touches[0] : e;
+  return {x: (src.clientX - r.left) * canvas.width / r.width, y: (src.clientY - r.top) * canvas.height / r.height};
+}
+let drag = null;
+function hitMark(p) {
+  const near = (m, name) => Math.hypot(p.x - m.x, p.y - m.y) < 28 ? name : null;
+  return near(scanMarks.a, 'a') || near(scanMarks.b, 'b');
+}
+$('scanopen').addEventListener('click', () => { loadStrip(); $('scandlg').showModal(); });
+$('scandone').addEventListener('click', () => { stopCam(); $('scandlg').close(); });
+$('scanform').addEventListener('submit', e => e.preventDefault());
+$('striptype').addEventListener('change', () => { rememberStrip(); if (scanView) readCanvasImage(); });
+$('scancam').addEventListener('click', async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('scanfile').click(); return; }
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}, audio: false});
+    $('scanvideo').srcObject = scanStream;
+    $('scanvideo').hidden = false;
+    $('snap').hidden = false;
+    $('scanguide').hidden = false;
+  } catch (err) { $('scanfile').click(); }
+});
+$('snap').addEventListener('click', () => {
+  const video = $('scanvideo');
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth || 640;
+  c.height = video.videoHeight || 480;
+  c.getContext('2d').drawImage(video, 0, 0);
+  c.toBlob(async blob => { if (blob) onPhoto(blob); });
+});
+$('scanpick').addEventListener('click', () => $('scanfile').click());
+$('scanfile').addEventListener('change', () => { const f = $('scanfile').files && $('scanfile').files[0]; if (f) onPhoto(f); $('scanfile').value = ''; });
+function scanPointer(e) {
+  if (!scanMarks) return;
+  const p = pointerPos(e);
+  if (e.type === 'pointerdown') {
+    drag = hitMark(p);
+    if (!drag) drag = Math.hypot(p.x - scanMarks.a.x, p.y - scanMarks.a.y) > Math.hypot(p.x - scanMarks.b.x, p.y - scanMarks.b.y) ? 'b' : 'a';
+  }
+  if (!drag) return;
+  scanMarks[drag] = p;
+  scanView.hits = null;
+  drawScan();
+  if (e.type === 'pointerup' || e.type === 'pointercancel') { drag = null; readCanvasImage(); }
+  e.preventDefault();
+}
+$('scancanvas').addEventListener('pointerdown', scanPointer);
+$('scancanvas').addEventListener('pointermove', e => { if (drag) scanPointer(e); });
+$('scancanvas').addEventListener('pointerup', scanPointer);
+$('scanuse').addEventListener('click', () => {
+  $('scanreview').querySelectorAll('[data-read]').forEach(input => {
+    const field = input.dataset.read;
+    if (field === 'br' || !$(field)) return;
+    const v = input.value.trim();
+    if (v === '') return;
+    $(field).value = v;
+  });
+  fromScan = true;
+  syncStrength();
+  saveSettings();
+  render();
+  stopCam();
+  $('scandlg').close();
+  const plan = $('plan');
+  if (plan && plan.scrollIntoView) plan.scrollIntoView({block: 'start'});
+});
+loadStrip();
 loadSettings();
 render();
 renderHist();

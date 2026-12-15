@@ -21,6 +21,8 @@
 <div class="wrap">
   <form class="card" id="form">
     <h2>Pool and test</h2>
+    <button type="button" id="scanopen" class="scanbtn">Scan test strip</button>
+    <p class="muted">Or type the numbers below. Scanning only fills these same boxes.</p>
     <label for="vol">Pool volume (gallons)</label>
     <input id="vol" type="number" inputmode="decimal" min="100" step="100" value="20000">
     <div class="row">
@@ -104,7 +106,32 @@
   <div id="toast" class="toast" hidden></div>
   <p class="foot"><a href="../">Tesla Trip Planner</a></p>
 </div>
+<dialog id="scandlg">
+  <form id="scanform">
+    <b>Scan test strip</b>
+    <p class="muted">Good daylight, no shade or glare. Lay the strip on a white surface and photograph it within the time on the bottle, about 15 seconds.</p>
+    <label for="striptype">Strip type</label>
+    <select id="striptype">
+      <option value="6">6-pad HTH (FC, pH, alkalinity, hardness, CYA, total chlorine)</option>
+      <option value="5">5-pad (FC, pH, alkalinity, hardness, CYA)</option>
+      <option value="7">7-pad (hardness, total chlorine, FC, bromine, alkalinity, CYA, pH)</option>
+    </select>
+    <p class="muted">Pad order is counted from the handle end toward the dipped tip. Bottle-chart calibration is not built yet; these colors are a starting HTH chart.</p>
+    <video id="scanvideo" playsinline autoplay muted hidden></video>
+    <div id="scanguide" class="guide" hidden>Fit the strip in the frame</div>
+    <button type="button" id="scancam">Use camera</button>
+    <button type="button" id="snap" hidden>Take photo</button>
+    <button type="button" class="ghost" id="scanpick">Choose a photo</button>
+    <input id="scanfile" type="file" accept="image/*" capture="environment" hidden>
+    <p class="muted" id="scanhint">Drag the two dots to the ends of the colored pads, handle end first.</p>
+    <canvas id="scancanvas" hidden></canvas>
+    <div id="scanreview" hidden></div>
+    <button type="button" id="scanuse" hidden>Use these readings</button>
+    <button type="button" class="ghost" id="scandone">Close</button>
+  </form>
+</dialog>
 <script src="calc.js"></script>
+<script src="scan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
