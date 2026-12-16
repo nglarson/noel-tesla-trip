@@ -81,7 +81,7 @@ function render() {
   if (plan.aim.warn) aim += ' CYA is above 50, so chlorine gets weak.';
   if (plan.combined != null) aim += ` Combined chlorine is about ${plan.combined} ppm (total minus free).`;
   $('aim').textContent = aim;
-  const intro = `<div class="pre">Before you test or add the first chemical, run the pump at least 30 minutes. One to two hours is better. One chemical at a time. Retest between steps. Everything after the first step is an estimate until you retest.</div>`;
+  const intro = `<div class="pre">Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal. One chemical at a time. Retest between steps. Everything after the first step is an estimate until you retest.</div>`;
   if (!plan.steps.length) {
     $('steps').innerHTML = intro + '<p>These readings are in range, and the water is not marked cloudy. No chemical dose right now. Keep the pump on its normal schedule and test again in a few days.</p>';
     return;

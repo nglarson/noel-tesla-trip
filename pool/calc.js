@@ -126,7 +126,7 @@
         lb: lb, density: DENSITY.soda,
         why: 'Baking soda raises total alkalinity so pH can hold steady.',
         how: 'Sprinkle it slowly over the pool with the pump running.',
-        after: 'Keep the pump running at least 2 hours. Wait about 4 hours total, retest, then do the next step.',
+        after: 'Run pump at least 4 hours before retesting and doing the next step.',
         note: 'Target is 90 ppm.'
       }));
     } else if (st.ta === 'high') {
@@ -137,7 +137,7 @@
         floz: floz,
         why: 'Acid lowers alkalinity. It also pulls pH down, so do not chase pH in the same visit.',
         how: 'Pour it slowly into the deep end with the pump running. Never add water to acid. Gloves and goggles.',
-        after: 'Keep the pump running at least 2 hours. Wait about 4 hours total, retest alkalinity and pH, then continue.',
+        after: 'Run pump at least 4 hours before retesting and doing the next step.',
         warn: 'This also lowers pH. Retest before you fix pH.'
       }));
     }
@@ -149,7 +149,7 @@
         lb: lb, density: DENSITY.borax,
         why: 'Borax raises pH without pushing alkalinity up the way soda ash does.',
         how: 'Dissolve it in a bucket of pool water first, then pour it in with the pump running.',
-        after: 'Keep the pump running at least 2 hours. Wait about 4 hours total, retest, then do the next step.'
+        after: 'Run pump at least 4 hours before retesting and doing the next step.'
       });
       if (taBad) provisional(step, 'Do after alkalinity is fixed and retested.');
       steps.push(step);
@@ -164,7 +164,7 @@
         floz: floz, cupsExact: cups,
         why: 'A small shot of acid lowers pH. Retest instead of adding a big dose.',
         how: 'Pour it slowly into the deep end with the pump running. Never add water to acid. Gloves and goggles.',
-        after: 'Keep the pump running at least 2 hours. Wait about 4 hours, retest pH, and only add more if it is still high.',
+        after: 'Run pump at least 4 hours before retesting and doing the next step. Only add more acid if pH is still high.',
         note: 'First dose is about half of 1 cup per 0.2 above 7.4, and not more than 2 cups on a 20,000-gallon pool. 7.8 starts at 1 cup, then retest.'
       });
       if (taBad) provisional(step, 'Do after alkalinity is fixed and retested.');
@@ -179,7 +179,7 @@
         lb: lb, density: DENSITY.cya, ounces: oz,
         why: 'CYA is sunscreen for chlorine. Without it, the sun burns free chlorine off in a few hours.',
         how: 'Pre-dissolve the granules in warm water, then pour them in with the pump running. Stabilizer is bought separately, not in the 6-way strip kit.',
-        after: 'Keep the pump running. Wait 24–48 hours before you retest CYA. Other chemicals can follow after the usual 4-hour retest.',
+        after: 'Run pump at least 24–48 hours before retesting CYA and doing the next step.',
         waitKind: 'cya'
       });
       steps.push(step);
@@ -194,7 +194,7 @@
         why: 'CYA protects chlorine, but too much CYA makes chlorine weak. No chemical removes it.',
         how: 'Drain and refill until CYA is near 40, then retest and rebalance alkalinity, pH, and chlorine.',
         pumpBefore: 'Run the pump at least 30 minutes before you test.',
-        pumpAfter: 'After refill, run the pump and retest before adding chemicals.',
+        pumpAfter: 'Run pump at least 4 hours before retesting and adding chemicals.',
         warn: r.cya > 50 ? 'Chlorine gets weak at this CYA. Aim near 5 ppm until you dilute.' : ''
       });
     }
@@ -209,7 +209,7 @@
         why: 'Extra chlorine is already in the water. Adding more will not help.',
         how: 'Leave the cover open if you can, and let the sun work. Or use hydrogen peroxide in the last step, not at the same time as any chlorine.',
         pumpBefore: 'Run the pump at least 30 minutes so the reading is mixed.',
-        pumpAfter: 'If you add nothing, retest later the same day.'
+        pumpAfter: 'Run pump at least 4 hours before retesting.'
       });
     } else if (isFinite(r.fc) && r.fc < aim.target) {
       const floz = (aim.target - r.fc) * chlorine.per * scale;
@@ -218,7 +218,7 @@
         floz: floz,
         why: 'Liquid chlorine raises free chlorine. CYA decides how much you need: this water is aiming for ' + aim.target + ' ppm (' + aim.range + ').',
         how: 'Add it in the evening. Pour it slowly around the pool with the pump running.',
-        after: 'Keep the pump running at least 2 hours. Wait about 4 hours total, retest, then do a later step.',
+        after: 'Run pump at least 4 hours before retesting and doing the next step.',
         note: 'Only after alkalinity and pH are OK.'
       });
       if (taBad || phBad) provisional(step, 'Only after TA and pH are OK. Retest, then use this estimate.');
@@ -235,7 +235,7 @@
         lb: lb, density: DENSITY.alum,
         why: 'Aluminum sulfate grabs fine particles and drops them to the floor so you can vacuum them out.',
         how: 'pH should be about 7.0–7.4. Dissolve the aluminum sulfate in a bucket and pour it evenly around the pool. Start around 5 lb on a 20,000-gallon pool (4–6 lb is normal, up to 8 lb if it is very cloudy).',
-        after: 'Run the pump 1–2 hours, then turn the pump OFF and let it settle overnight (8–12 hours). The next day, vacuum to WASTE, refill, and rebalance.',
+        after: 'Run the pump 1–2 hours, then turn the pump OFF. Wait at least 8–12 hours before vacuuming to waste, refilling, and rebalancing.',
         waitKind: 'alum'
       });
       if (!ready) provisional(step, 'Fix alkalinity, pH, and chlorine first. Add aluminum sulfate only if it is still cloudy after those retests.');
@@ -252,7 +252,7 @@
         why: 'Peroxide can knock down a very high chlorine reading, or bridge a switch away from chlorine. It is not a routine sanitizer here.',
         how: 'Read the label for 12% or 35%. Add a small amount with the pump running. NEVER at the same time as chlorine.',
         pumpBefore: 'Run the pump so the water is mixed.',
-        pumpAfter: 'Keep the pump running. Wait at least 30–60 minutes and retest. Wait several hours (at least 4) before any chlorine.',
+        pumpAfter: 'Run pump at least 4 hours before retesting and before any chlorine.',
         warn: 'Keep peroxide and chlorine hours apart.'
       });
     }
@@ -294,8 +294,8 @@
       amountMain: vol.main, amountAlso: vol.also, gray: grayBits.join(' · '),
       pounds: o.lb, cups: roundQuarter(cups), floz: null,
       why: o.why, how: o.how,
-      pumpBefore: 'Run the pump at least 30 minutes before the first chemical (1–2 hours is better).',
-      pumpWhile: 'Pump running while you add it.',
+      pumpBefore: 'Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal.',
+      pumpWhile: 'Keep pump running.',
       pumpAfter: o.after,
       warn: o.warn || '', note: o.note || '', waitKind: o.waitKind || 'normal'
     };
@@ -311,8 +311,8 @@
       amountMain: vol.main, amountAlso: vol.also, gray: flozLabel,
       pounds: null, cups: roundQuarter(cups), floz: o.floz,
       why: o.why, how: o.how,
-      pumpBefore: 'Run the pump at least 30 minutes before the first chemical (1–2 hours is better).',
-      pumpWhile: 'Pump running while you add it.',
+      pumpBefore: 'Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal.',
+      pumpWhile: 'Keep pump running.',
       pumpAfter: o.after,
       warn: o.warn || '', note: o.note || '', waitKind: 'normal'
     };
