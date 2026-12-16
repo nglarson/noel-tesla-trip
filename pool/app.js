@@ -192,6 +192,39 @@ function saveTest() {
 $('form').addEventListener('input', () => { syncStrength(); saveSettings(); render(); });
 $('form').addEventListener('change', () => { syncStrength(); saveSettings(); render(); });
 $('save').addEventListener('click', saveTest);
+const SHARE_URL = 'https://nglarson.github.io/noel-tesla-trip/pool/';
+let copyTimer = null;
+function showLinkCopied() {
+  const el = $('linktoast');
+  el.hidden = false;
+  el.textContent = 'Link copied';
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { el.hidden = true; }, 2500);
+}
+async function copyShareLink() {
+  try { await navigator.clipboard.writeText(SHARE_URL); }
+  catch {
+    const t = document.createElement('textarea');
+    t.value = SHARE_URL;
+    t.setAttribute('readonly', '');
+    document.body.appendChild(t);
+    t.select();
+    document.execCommand('copy');
+    t.remove();
+  }
+  showLinkCopied();
+}
+$('shareapp').addEventListener('click', async () => {
+  if (navigator.share) {
+    try {
+      await navigator.share({title: 'Pool Care', text: 'Pool chemical calculator I use', url: SHARE_URL});
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  copyShareLink();
+});
 $('hist').addEventListener('click', e => {
   const b = e.target.closest('[data-del]');
   if (b) deleteOne(b.dataset.del);
