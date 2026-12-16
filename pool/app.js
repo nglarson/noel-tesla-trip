@@ -35,7 +35,13 @@ function syncStrength() {
   $('customrow').hidden = $('str').value !== 'custom';
 }
 
-function saveSettings() { LS.set(SET, read()); }
+function saveSettings() {
+  const s = read();
+  if ($('shockprod')) s.shockProd = $('shockprod').value;
+  if ($('logtype')) s.logType = $('logtype').value;
+  if ($('logunit')) s.logUnit = $('logunit').value;
+  LS.set(SET, s);
+}
 
 function loadSettings() {
   const s = LS.get(SET, null);
@@ -51,6 +57,15 @@ function loadSettings() {
   if (s.customPct != null && s.customPct !== '') $('strpct').value = s.customPct;
   $('half').checked = !!s.half;
   syncStrength();
+  const products = {liquid: 1, cal65: 1, cal73: 1, dichlor: 1};
+  if (s.shockProd && products[s.shockProd]) $('shockprod').value = s.shockProd;
+  if (s.logType && (products[s.logType] || s.logType === 'mps')) $('logtype').value = s.logType;
+  logFamily = '';
+  syncLogUnits();
+  if (s.logUnit) {
+    const has = Array.from($('logunit').options).some(o => o.value === s.logUnit);
+    if (has) $('logunit').value = s.logUnit;
+  }
 }
 
 function tag(kind) {
@@ -68,8 +83,208 @@ function amountLine(step) {
   return html;
 }
 
+let logFamily = '';
+function syncLogUnits() {
+  const family = $('logtype').value === 'liquid' ? 'liquid' : 'dry';
+  if (family === logFamily && $('logunit').options.length) return;
+  logFamily = family;
+  const units = family === 'liquid'
+    ? [['floz', 'fl oz'], ['cups', 'cups'], ['gal', 'gallons']]
+    : [['lb', 'lb'], ['oz', 'oz'], ['bag', '1-lb bags']];
+  const cur = $('logunit').value;
+  $('logunit').innerHTML = units.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
+  $('logunit').value = units.some(u => u[0] === cur) ? cur : units[0][0];
+}
+function nowLocal() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function liquidLabel() {
+  return 'Liquid chlorine (sodium hypochlorite) ' + PoolCalc.chlorineSpec(chlorinePercent()).label;
+}
+function syncShockLabels() {
+  const text = liquidLabel();
+  const a = $('shockprod').querySelector('option[value="liquid"]');
+  const b = $('logtype').querySelector('option[value="liquid"]');
+  if (a) a.textContent = text;
+  if (b) b.textContent = text;
+}
+function shockNotes(advice) {
+  const ph = advice.ph;
+  let phLine = 'Fix pH to about 7.2–7.4 before you shock.';
+  if (isFinite(ph) && (ph < 7.2 || ph > 7.4)) phLine = `pH is ${ph}. Fix pH to about 7.2–7.4 before you shock.`;
+  const how = advice.product && advice.product.granular
+    ? 'Add at dusk. Pre-dissolve the granules in a bucket of pool water, then pour that in.'
+    : 'Add at dusk. Pour it slowly around the pool.';
+  const swim = `Swim when free chlorine is back at or below ${advice.aim.target} ppm for this CYA. That is often the next day. Retest first.`;
+  const half = advice.half ? '<p>The half-dose checkbox does not change this shock estimate.</p>' : '';
+  return `<div class="pre"><p>${esc(phLine)}</p>${pumpBlock(how)}<p>Never mix chemicals. Keep shock and peroxide hours apart.</p><p>${esc(swim)}</p>${half}</div>`;
+}
+function pumpBlock(how) {
+  return `<p>${esc(how)}</p><p><b>Pump before.</b> Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal.</p><p><b>While adding.</b> Keep pump running.</p><p><b>After.</b> Run pump at least 4 hours before retesting.</p>`;
+}
+function targetLine(advice) {
+  let s = `Target shock FC: ${PoolCalc.ppmText(advice.target)} ppm. That is 40% of CYA`;
+  if (advice.cyaKnown) s += ` (${PoolCalc.ppmText(advice.cya)} ppm)`;
+  s += ', and at least 10 ppm.';
+  if (!advice.cyaKnown) s += ' CYA was not entered, so the target stays at 10 ppm.';
+  return `<p><b>${esc(s)}</b></p>`;
+}
+function raiseExplain(a) {
+  const add = PoolCalc.ppmText(a.ppm);
+  const toLevel = PoolCalc.ppmText(a.raiseTarget);
+  const bp = PoolCalc.ppmText(a.breakpoint);
+  const level = PoolCalc.ppmText(a.target);
+  if (a.breakpoint > a.raiseTarget + 1e-6) {
+    if (a.raiseTarget <= 1e-6) return `Free chlorine is already at the ${level} ppm shock level. Combined chlorine still needs ${add} ppm more, which is 10 times the combined chlorine.`;
+    return `Add ${add} ppm. That is 10 times the combined chlorine, which is more than the ${toLevel} ppm to reach the shock level.`;
+  }
+  if (a.breakpoint > 0 && a.raiseTarget > a.breakpoint + 1e-6) return `Add ${add} ppm to reach the shock level. 10 times the combined chlorine would be ${bp} ppm, and the shock level is higher.`;
+  if (a.breakpoint > 0) return `Add ${add} ppm. That reaches the shock level and is 10 times the combined chlorine.`;
+  return `Add ${add} ppm to reach the shock level.`;
+}
+function sideEffect(product, ppm, advice) {
+  if (!(ppm > 0)) return '';
+  if (product.liquid) return '<p>Liquid chlorine raises pH slightly.</p>';
+  if (product.cal) {
+    let s = `Cal-hypo adds calcium hardness, about ${PoolCalc.ppmText(ppm * 0.7)} ppm for this dose (about 0.7 ppm per 1 ppm free chlorine).`;
+    if (isFinite(advice.th) && advice.th > 400) s += ' Hardness is already high.';
+    return `<p>${esc(s)}</p>`;
+  }
+  if (product.cyaAdd) {
+    let s = `Dichlor adds CYA, about ${PoolCalc.ppmText(ppm * 0.9)} ppm for this dose (about 0.9 ppm per 1 ppm free chlorine).`;
+    if (advice.cyaKnown && advice.cya > 50) s += ' CYA is already high. Liquid chlorine or cal-hypo is a better shock.';
+    return `<p>${esc(s)}</p>`;
+  }
+  return '';
+}
+function renderShock(plan) {
+  syncShockLabels();
+  const advice = PoolCalc.shockAdvice(read(), $('shockprod').value);
+  const bits = [];
+  if (advice.fcMissing) {
+    bits.push('<div class="verdict no">Enter free chlorine</div>');
+    bits.push('<p>Enter a free chlorine reading to see if shock is recommended, and how much to add.</p>');
+    bits.push(targetLine(advice));
+    bits.push(shockNotes(advice));
+    $('shockout').innerHTML = bits.join('');
+    renderShockEffect();
+    return;
+  }
+  if (advice.needed) {
+    const why = [];
+    if (advice.reasons.cc) why.push(`Combined chlorine is ${PoolCalc.ppmText(advice.cc)} ppm (0.5 ppm or more).`);
+    if (advice.reasons.cloudy) why.push('The water is marked cloudy or green.');
+    if (advice.reasons.fcNearZero) why.push(`Free chlorine is near 0 (${PoolCalc.ppmText(advice.fc)} ppm).`);
+    bits.push('<div class="verdict yes">Shock is recommended</div>');
+    bits.push('<ul class="reasons">' + why.map(w => `<li>${esc(w)}</li>`).join('') + '</ul>');
+  } else if (advice.cloudy && advice.ppm <= 0) {
+    bits.push('<div class="verdict no">Do not add more shock yet</div>');
+    bits.push(`<p>The water is cloudy, but free chlorine is already at the shock level (${PoolCalc.ppmText(advice.target)} ppm). Run pump at least 4 hours before retesting.</p>`);
+  } else {
+    bits.push('<div class="verdict no">Shock is not needed</div>');
+    const why = ['Free chlorine is not near 0.'];
+    if (advice.cc != null && advice.cc >= 0) why.push(`Combined chlorine is ${PoolCalc.ppmText(advice.cc)} ppm.`);
+    else if (advice.cc == null) why.push('Total chlorine was not entered.');
+    why.push('The water is not marked cloudy.');
+    bits.push(`<p>These readings do not call for a shock. ${esc(why.join(' '))}</p>`);
+    if (advice.ppm > 0) bits.push('<p>A routine weekly shock is optional. If you still do one, the estimate is below.</p>');
+  }
+  if (advice.ccLow) bits.push('<div class="warn">Total chlorine is below free chlorine. Check those two readings.</div>');
+  bits.push(targetLine(advice));
+  if (advice.ppm > 0) {
+    bits.push(`<p><b>ppm to raise:</b> ${esc(PoolCalc.ppmText(advice.ppm))}</p>`);
+    bits.push(`<p>${esc(raiseExplain(advice))}</p>`);
+    bits.push(`<div class="amt">${esc(advice.product.name)} · ${amountLine(advice.dose)}</div>`);
+    bits.push(`<div class="gray">${esc(advice.dose.gray || '')}</div>`);
+    bits.push('<p class="gray">Estimate only.</p>');
+    bits.push(sideEffect(advice.product, advice.ppm, advice));
+    if (advice.needed && plan.steps.some(s => s.key === 'fc' && !s.info)) {
+      bits.push('<div class="hold">Do this instead of the chlorine top-up in the plan. Do not add both.</div>');
+    }
+  } else if (!(advice.cloudy && advice.ppm <= 0)) {
+    bits.push('<p>Free chlorine is already at or above the shock level. No shock to add.</p>');
+  }
+  bits.push(shockNotes(advice));
+  $('shockout').innerHTML = bits.join('');
+  renderShockEffect();
+}
+function renderShockEffect() {
+  syncLogUnits();
+  const effect = PoolCalc.shockEffect({
+    type: $('logtype').value,
+    amount: $('logamt').value,
+    unit: $('logunit').value,
+    volume: $('vol').value,
+    strength: chlorinePercent(),
+    cya: $('cya').value
+  });
+  if (!effect.ok) {
+    $('shockeffect').innerHTML = '<p class="muted">Enter an amount to see the effect.</p>';
+    return;
+  }
+  const bits = [`<p><b>${esc(effect.amountText)}</b></p>`];
+  if (effect.mps) {
+    bits.push('<p>No free chlorine rise. Non-chlorine shock does not add chlorine. It can read as combined chlorine on a DPD test or a strip for a while.</p>');
+    bits.push('<p>You can usually swim about 15 minutes after, with the pump running.</p>');
+    bits.push(pumpBlock('Add at dusk. Pre-dissolve it in a bucket of pool water, then pour that in.'));
+  } else {
+    bits.push(`<p>Estimated free chlorine rise: ${esc(PoolCalc.ppmText(effect.fcRise))} ppm.</p>`);
+    bits.push(sideEffect(effect.product, effect.fcRise, {th: +$('th').value, cya: +$('cya').value, cyaKnown: $('cya').value !== ''}));
+    const how = effect.product.granular
+      ? 'Add at dusk. Pre-dissolve the granules in a bucket of pool water, then pour that in.'
+      : 'Add at dusk. Pour it slowly around the pool.';
+    bits.push(`<p>Swim when free chlorine is back at or below ${effect.aim.target} ppm for this CYA. That is often the next day. Retest first.</p>`);
+    bits.push(pumpBlock(how));
+  }
+  bits.push('<p>Never mix chemicals. Keep shock and peroxide hours apart.</p>');
+  $('shockeffect').innerHTML = bits.join('');
+}
+function saveShock() {
+  const effect = PoolCalc.shockEffect({
+    type: $('logtype').value,
+    amount: $('logamt').value,
+    unit: $('logunit').value,
+    volume: $('vol').value,
+    strength: chlorinePercent(),
+    cya: $('cya').value
+  });
+  if (!effect.ok) {
+    $('shockeffect').innerHTML = '<div class="warn">Enter how much you added.</div>';
+    return;
+  }
+  const whenVal = $('logwhen').value;
+  const parsed = whenVal ? new Date(whenVal) : new Date();
+  const at = isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+  const note = $('lognote').value.trim();
+  const list = LS.get(HIST, []);
+  list.unshift({
+    id: Date.now().toString(36),
+    at: at,
+    kind: 'shock',
+    shock: {
+      type: effect.product.id,
+      name: effect.product.name,
+      amountText: effect.amountText,
+      fcRise: effect.mps ? 0 : PoolCalc.ppmRound(effect.fcRise),
+      chRise: PoolCalc.ppmRound(effect.chRise),
+      cyaRise: PoolCalc.ppmRound(effect.cyaRise),
+      mps: !!effect.mps,
+      note: note,
+      volume: effect.volume
+    }
+  });
+  LS.set(HIST, list.slice(0, 40));
+  $('lognote').value = '';
+  $('logwhen').value = nowLocal();
+  renderHist();
+  renderShockEffect();
+}
+
 function render() {
   const plan = PoolCalc.build(read());
+  renderShock(plan);
   const names = {fc: 'Free chlorine', ph: 'pH', ta: 'Alkalinity', cya: 'CYA', th: 'Hardness'};
   const vals = {fc: plan.readings.fc, ph: plan.readings.ph, ta: plan.readings.ta, cya: plan.readings.cya, th: plan.readings.th};
   $('pills').innerHTML = Object.keys(names).map(k => {
@@ -132,10 +347,19 @@ function showUndo(label, restore) {
 function renderHist() {
   const list = LS.get(HIST, []);
   $('delall').hidden = !list.length;
-  if (!list.length) { $('hist').innerHTML = '<p class="muted">No saved tests yet.</p>'; return; }
+  if (!list.length) { $('hist').innerHTML = '<p class="muted">Nothing saved yet.</p>'; return; }
   $('hist').innerHTML = list.map(item => {
     const when = stamp(item.at);
-    const r = item.readings;
+    if (item.kind === 'shock' && item.shock) {
+      const s = item.shock;
+      const rise = s.mps ? 'No free chlorine rise' : `Estimated free chlorine rise ${s.fcRise} ppm`;
+      const note = s.note ? `<div class="gray">${esc(s.note)}</div>` : '';
+      let extra = '';
+      if (s.chRise) extra += `<div class="gray">Also about ${esc(s.chRise)} ppm calcium hardness</div>`;
+      if (s.cyaRise) extra += `<div class="gray">Also about ${esc(s.cyaRise)} ppm CYA</div>`;
+      return `<div class="hist"><b>${esc(when)}</b> · Shock<br>${esc(s.name)} · ${esc(s.amountText)}<br>${esc(rise)}${extra}${note}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
+    }
+    const r = item.readings || {};
     const doses = (item.plan || []).map(p => `${p.n}. ${esc(p.chemical === 'Alum' ? 'Aluminum Sulfate (alum)' : p.chemical)} ${esc(p.amount)}`).join('<br>');
     const via = item.scanned ? ' · scanned' : '';
     return `<div class="hist"><b>${esc(when)}</b>${via}<br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div><button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
@@ -147,11 +371,12 @@ function deleteOne(id) {
   if (i < 0) return;
   const item = list[i];
   const when = stamp(item.at);
-  if (!confirm(`Delete the test from ${when}?`)) return;
+  const noun = item.kind === 'shock' ? 'shock log' : 'test';
+  if (!confirm(`Delete the ${noun} from ${when}?`)) return;
   list.splice(i, 1);
   LS.set(HIST, list);
   renderHist();
-  showUndo('Test deleted', () => {
+  showUndo(item.kind === 'shock' ? 'Shock deleted' : 'Test deleted', () => {
     const cur = LS.get(HIST, []);
     cur.splice(Math.min(i, cur.length), 0, item);
     LS.set(HIST, cur);
@@ -161,10 +386,10 @@ function deleteOne(id) {
 function deleteAll() {
   const list = LS.get(HIST, []);
   if (!list.length) return;
-  if (!confirm('Delete all saved tests?')) return;
+  if (!confirm('Delete all saved tests and shock logs?')) return;
   LS.set(HIST, []);
   renderHist();
-  showUndo('All tests deleted', () => {
+  showUndo('All saved items deleted', () => {
     LS.set(HIST, list);
     renderHist();
   });
@@ -192,6 +417,11 @@ function saveTest() {
 $('form').addEventListener('input', () => { syncStrength(); saveSettings(); render(); });
 $('form').addEventListener('change', () => { syncStrength(); saveSettings(); render(); });
 $('save').addEventListener('click', saveTest);
+$('shockprod').addEventListener('change', () => { saveSettings(); render(); });
+$('logtype').addEventListener('change', () => { logFamily = ''; syncLogUnits(); saveSettings(); renderShockEffect(); });
+$('logunit').addEventListener('change', () => { saveSettings(); renderShockEffect(); });
+$('logamt').addEventListener('input', renderShockEffect);
+$('shocksave').addEventListener('click', saveShock);
 const SHARE_URL = 'https://nglarson.github.io/noel-tesla-trip/pool/';
 let copyTimer = null;
 function showLinkCopied() {
@@ -387,6 +617,8 @@ $('scanuse').addEventListener('click', () => {
 });
 loadStrip();
 loadSettings();
+if (!$('logwhen').value) $('logwhen').value = nowLocal();
+if (!$('logunit').options.length) syncLogUnits();
 render();
 renderHist();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
