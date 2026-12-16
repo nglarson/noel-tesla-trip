@@ -301,14 +301,174 @@
     };
   }
 
+  // 1 ppm of free chlorine in 20,000 gallons is 2.6688 oz of available chlorine
+  // (20,000 gal × 8.34 lb/gal × 16 oz/lb / 1,000,000).
+  const LB_PER_GAL = 8.34;
+  const AVCL_OZ = BASE * LB_PER_GAL * 16 / 1000000;
+  const CH_PER_FC = 0.7;
+  const CYA_PER_FC = 0.9;
+  const SHOCK_FC_FRACTION = 0.4;
+  const SHOCK_FC_MIN = 10;
+  const CC_SHOCK_MIN = 0.5;
+  const BREAKPOINT_FACTOR = 10;
+  const FC_NEAR_ZERO = 1;
+  const CUPS_PER_LB = 2;
+
+  function ppmRound(n) {
+    if (!isFinite(n)) return 0;
+    return Math.round(n * 10) / 10;
+  }
+
+  function ppmText(n) {
+    const r = ppmRound(n);
+    if (Math.abs(r - Math.round(r)) < 0.05) return String(Math.round(r));
+    return r.toFixed(1);
+  }
+
+  function positiveVolume(v) {
+    const n = +v;
+    if (!isFinite(n) || n <= 0) return BASE;
+    return n;
+  }
+
+  function flozLabel(floz) {
+    const flozShow = Math.round(floz * 10) / 10;
+    return (Math.abs(flozShow - Math.round(flozShow)) < 0.05 ? String(Math.round(flozShow)) : flozShow.toFixed(1)) + ' fl oz';
+  }
+
+  function bagText(lb) {
+    const n = Math.round(lb * 10) / 10;
+    const label = Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1);
+    return 'about ' + label + (Math.abs(n - 1) < 0.05 ? ' one-pound bag' : ' one-pound bags');
+  }
+
+  function resolveProduct(id, strength) {
+    if (id === 'cal65') return dryProduct('cal65', 'Calcium hypochlorite (cal-hypo) 65%', 65, {cal: true});
+    if (id === 'cal73') return dryProduct('cal73', 'Calcium hypochlorite (cal-hypo) 73%', 73, {cal: true});
+    if (id === 'dichlor') return dryProduct('dichlor', 'Dichlor 56%', 56, {cyaAdd: true});
+    if (id === 'mps') return {id: 'mps', mps: true, granular: true, name: 'Non-chlorine shock (potassium monopersulfate)'};
+    const spec = chlorineSpec(strength);
+    return {id: 'liquid', liquid: true, pct: spec.pct, per: spec.per, name: 'Liquid chlorine (sodium hypochlorite) ' + spec.label};
+  }
+
+  function dryProduct(id, name, pct, extra) {
+    return Object.assign({
+      id: id, granular: true, pct: pct, name: name,
+      ozPerPpm: AVCL_OZ / (pct / 100)
+    }, extra);
+  }
+
+  function liquidAmount(floz) {
+    const cups = floz / CUP_FLOZ;
+    const vol = volumeText(cups);
+    return {
+      amountMain: vol.main, amountAlso: vol.also, gray: flozLabel(floz),
+      floz: floz, pounds: null, ounces: null, cups: roundQuarter(cups)
+    };
+  }
+
+  function dryAmount(lb) {
+    const cups = lb * CUPS_PER_LB;
+    const vol = volumeText(cups);
+    const oz = lb * 16;
+    return {
+      amountMain: vol.main, amountAlso: vol.also,
+      gray: [ozText(oz), lbText(lb), bagText(lb), 'cups are approximate, level measuring cups'].join(' · '),
+      floz: null, pounds: lb, ounces: oz, cups: roundQuarter(cups)
+    };
+  }
+
+  function doseAmount(product, ppm, volume) {
+    if (!(ppm > 0)) {
+      return {amountMain: 'None', amountAlso: '', gray: 'No shock to add.', floz: 0, pounds: 0, ounces: 0, cups: 0};
+    }
+    const scale = volume / BASE;
+    if (product.liquid) return liquidAmount(ppm * product.per * scale);
+    if (product.mps) return {amountMain: 'No chlorine dose', amountAlso: '', gray: 'Non-chlorine shock does not raise free chlorine.', floz: 0, pounds: 0, ounces: 0, cups: 0};
+    return dryAmount(ppm * product.ozPerPpm * scale / 16);
+  }
+
+  function shockAdvice(input, productId) {
+    const volume = positiveVolume(input && input.volume);
+    const product = resolveProduct(productId, input && input.strength);
+    const fc = num(input && input.fc);
+    const tc = num(input && input.tc);
+    const cya = num(input && input.cya);
+    const ph = num(input && input.ph);
+    const th = num(input && input.th);
+    const cloudy = !!(input && input.cloudy);
+    const half = !!(input && input.half);
+    const cyaKnown = isFinite(cya) && cya > 0;
+    const target = Math.max(SHOCK_FC_MIN, cyaKnown ? SHOCK_FC_FRACTION * cya : SHOCK_FC_MIN);
+    const aim = fcAim(cya);
+    const base = {
+      volume: volume, product: product, target: target, cya: cya, cyaKnown: cyaKnown,
+      aim: aim, ph: ph, th: th, cloudy: cloudy, half: half, fcMissing: !isFinite(fc)
+    };
+    if (base.fcMissing) return base;
+    const cc = isFinite(tc) ? tc - fc : null;
+    const fcNearZero = fc < FC_NEAR_ZERO;
+    const raiseTarget = Math.max(0, target - fc);
+    const breakpoint = (cc != null && cc >= CC_SHOCK_MIN) ? BREAKPOINT_FACTOR * cc : 0;
+    const ppm = Math.max(raiseTarget, breakpoint);
+    const reasons = {cc: cc != null && cc >= CC_SHOCK_MIN, cloudy: cloudy, fcNearZero: fcNearZero};
+    const needed = (reasons.cc || reasons.cloudy || reasons.fcNearZero) && ppm > 0;
+    return Object.assign(base, {
+      fc: fc, cc: cc, fcNearZero: fcNearZero, raiseTarget: raiseTarget, breakpoint: breakpoint,
+      ppm: ppm, reasons: reasons, needed: needed, dose: doseAmount(product, ppm, volume),
+      ccLow: cc != null && cc < 0
+    });
+  }
+
+  function toFloz(amount, unit) {
+    if (unit === 'cups') return amount * CUP_FLOZ;
+    if (unit === 'gal') return amount * CUP_FLOZ * CUPS_PER_GAL;
+    return amount;
+  }
+
+  function toWeightOz(amount, unit) {
+    if (unit === 'lb' || unit === 'bag') return amount * 16;
+    return amount;
+  }
+
+  function enteredText(amount, unit) {
+    const n = Math.round(amount * 100) / 100;
+    const num = Math.abs(n - Math.round(n)) < 0.001 ? String(Math.round(n)) : String(n);
+    if (unit === 'bag') return num + (Math.abs(n - 1) < 0.001 ? ' one-pound bag' : ' one-pound bags');
+    if (unit === 'cups') return num + (Math.abs(n - 1) < 0.001 ? ' cup' : ' cups');
+    if (unit === 'gal') return num + (Math.abs(n - 1) < 0.001 ? ' gal' : ' gal');
+    if (unit === 'floz') return num + ' fl oz';
+    if (unit === 'oz') return num + ' oz';
+    return num + ' lb';
+  }
+
+  function shockEffect(opts) {
+    opts = opts || {};
+    const volume = positiveVolume(opts.volume);
+    const product = resolveProduct(opts.type, opts.strength);
+    const aim = fcAim(num(opts.cya));
+    const amount = opts.amount === '' || opts.amount == null ? NaN : +opts.amount;
+    if (!isFinite(amount) || amount <= 0) return {ok: false, product: product, volume: volume, aim: aim};
+    const scale = volume / BASE;
+    let fcRise = 0;
+    if (product.liquid) fcRise = toFloz(amount, opts.unit) / (product.per * scale);
+    else if (!product.mps) fcRise = toWeightOz(amount, opts.unit) / (product.ozPerPpm * scale);
+    return {
+      ok: true, product: product, volume: volume, aim: aim, mps: !!product.mps,
+      fcRise: fcRise,
+      chRise: product.cal ? fcRise * CH_PER_FC : 0,
+      cyaRise: product.cyaAdd ? fcRise * CYA_PER_FC : 0,
+      amountText: enteredText(amount, opts.unit)
+    };
+  }
+
   function liquidStep(o) {
     const cups = o.cupsExact != null ? o.cupsExact : o.floz / CUP_FLOZ;
     const vol = volumeText(cups);
-    const flozShow = Math.round(o.floz * 10) / 10;
-    const flozLabel = (Math.abs(flozShow - Math.round(flozShow)) < 0.05 ? String(Math.round(flozShow)) : flozShow.toFixed(1)) + ' fl oz';
+    const flozLabelText = flozLabel(o.floz);
     return {
       key: o.key, title: o.title, chemical: o.chemical,
-      amountMain: vol.main, amountAlso: vol.also, gray: flozLabel,
+      amountMain: vol.main, amountAlso: vol.also, gray: flozLabelText,
       pounds: null, cups: roundQuarter(cups), floz: o.floz,
       why: o.why, how: o.how,
       pumpBefore: 'Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal.',
@@ -318,5 +478,13 @@
     };
   }
 
-  return {build: build, roundQuarter: roundQuarter, fcAim: fcAim, statuses: statuses, chlorineSpec: chlorineSpec, BASE: BASE};
+  return {
+    build: build, roundQuarter: roundQuarter, fcAim: fcAim, statuses: statuses, chlorineSpec: chlorineSpec, BASE: BASE,
+    shockAdvice: shockAdvice, shockEffect: shockEffect, ppmText: ppmText, ppmRound: ppmRound,
+    shock: {
+      AVCL_OZ: AVCL_OZ, LB_PER_GAL: LB_PER_GAL, CH_PER_FC: CH_PER_FC, CYA_PER_FC: CYA_PER_FC,
+      SHOCK_FC_FRACTION: SHOCK_FC_FRACTION, SHOCK_FC_MIN: SHOCK_FC_MIN, CC_SHOCK_MIN: CC_SHOCK_MIN,
+      BREAKPOINT_FACTOR: BREAKPOINT_FACTOR, FC_NEAR_ZERO: FC_NEAR_ZERO, CUPS_PER_LB: CUPS_PER_LB
+    }
+  };
 });

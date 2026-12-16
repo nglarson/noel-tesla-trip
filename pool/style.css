@@ -34,7 +34,12 @@ button.sm{width:auto;min-height:44px}
 .warn{background:#fff4e5;color:#8a4b08;border-radius:8px;padding:8px;margin-top:8px;font-size:14px}
 .hold{background:#eef6ff;color:#18456a;border-radius:8px;padding:8px;margin-top:8px;font-size:14px}
 .why{font-size:14px;color:#234}
-.pre{background:#f3fafb;border-radius:10px;padding:10px;font-size:14px;margin-bottom:8px}
+.pre{background:#f3fafb;border-radius:10px;padding:10px;font-size:14px;margin:8px 0}
+.verdict{border-radius:10px;padding:10px 12px;margin:8px 0;font-size:17px;font-weight:700}
+.verdict.yes{background:var(--lowbg);color:var(--low)}
+.verdict.no{background:var(--okbg);color:var(--ok)}
+.reasons{margin:8px 0 8px 18px;padding:0}
+.reasons li{margin:4px 0}
 details{margin-top:8px}
 summary{font-size:17px;font-weight:650;min-height:44px;display:flex;align-items:center}
 .hist{border-top:1px solid var(--line);padding:10px 0;font-size:14px}
