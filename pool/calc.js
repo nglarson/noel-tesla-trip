@@ -257,6 +257,7 @@
       });
     }
 
+    applyShockStep(steps, input);
     steps.forEach((s, i) => { s.n = i + 1; });
     assignWaits(steps, aim);
     return {volume: volume, half: half, scale: scale, strength: chlorine.pct, readings: r, aim: aim, status: st, steps: steps,
@@ -290,6 +291,7 @@
     if (step.key === 'ph') return /borax/i.test(step.chemical) ? 'borax' : 'muriatic acid';
     if (step.key === 'cya') return step.info ? 'the drain and refill' : 'stabilizer';
     if (step.key === 'fc') return step.info ? 'more chlorine' : 'liquid chlorine';
+    if (step.key === 'shock') return 'shock';
     if (step.key === 'alum') return 'aluminum sulfate';
     if (step.key === 'h2o2') return 'hydrogen peroxide';
     return 'the next chemical';
@@ -359,7 +361,8 @@
     const headline = 'Wait at least 4 hours';
     if (!next) {
       let detail = 'Keep the pump running, then retest before you swim or add anything else.';
-      if (step.key === 'fc') detail = 'Keep the pump running, then retest. Swim only when free chlorine is at or below ' + swimAt + ' ppm.';
+      if (step.key === 'shock') detail = 'Keep the pump running, then retest. Swim only when free chlorine is at or below ' + (step.swimMax || 4) + ' ppm.';
+      else if (step.key === 'fc') detail = 'Keep the pump running, then retest. Swim only when free chlorine is at or below ' + swimAt + ' ppm.';
       else if (step.key === 'ph') detail = 'Keep the pump running, then retest. Swim only when pH is about 7.2–7.6.';
       else if (isAcid(step)) detail = 'Keep the pump running, then retest alkalinity and pH before you swim or add anything else.';
       const lead = only ? 'This is the only chemical. ' : 'This is the last chemical. ';
@@ -367,7 +370,10 @@
     }
     const name = addedName(next);
     let detail = 'Keep the pump running before adding ' + name + '.';
-    if (next.info && next.key === 'cya') detail = 'Keep the pump running, then retest, before you drain and refill.';
+    if (next.key === 'shock') {
+      const bags = next.amountMain ? ' (' + next.amountMain + ')' : '';
+      detail = (isAcid(step) ? 'Do not add acid and shock together. ' : 'Do not add this and shock together. ') + 'Keep the pump running before adding shock' + bags + '.';
+    } else if (next.info && next.key === 'cya') detail = 'Keep the pump running, then retest, before you drain and refill.';
     else if (next.info && next.key === 'fc') detail = 'Keep the pump running, then retest. Do not add more chlorine.';
     else if (isAcid(step) && next.key === 'fc' && !next.info) detail = 'Do not add acid and chlorine together. Keep the pump running before adding ' + name + '.';
     else if (/baking/i.test(step.chemical || '') && isAcid(next)) detail = 'Do not add baking soda and acid together. Keep the pump running before adding ' + name + '.';
@@ -541,10 +547,11 @@
       volume: volume, product: product, target: target, cya: cya, cyaKnown: cyaKnown,
       aim: aim, ph: ph, th: th, cloudy: cloudy, half: half, fcMissing: !isFinite(fc)
     };
-    if (base.fcMissing) return base;
-    const cc = isFinite(tc) ? tc - fc : null;
-    const fcNearZero = fc < FC_NEAR_ZERO;
-    const raiseTarget = Math.max(0, target - fc);
+    if (base.fcMissing && !cloudy) return base;
+    const fcNow = isFinite(fc) ? fc : 0;
+    const cc = isFinite(tc) && isFinite(fc) ? tc - fc : null;
+    const fcNearZero = fcNow < FC_NEAR_ZERO;
+    const raiseTarget = Math.max(0, target - fcNow);
     const breakpoint = (cc != null && cc >= CC_SHOCK_MIN) ? BREAKPOINT_FACTOR * cc : 0;
     const ppm = Math.max(raiseTarget, breakpoint);
     const reasons = {cc: cc != null && cc >= CC_SHOCK_MIN, cloudy: cloudy, fcNearZero: fcNearZero};
@@ -567,10 +574,55 @@
       }
     }
     return Object.assign(base, {
-      fc: fc, cc: cc, fcNearZero: fcNearZero, raiseTarget: raiseTarget, breakpoint: breakpoint,
+      fc: fcNow, cc: cc, fcNearZero: fcNearZero, fcAssumed: base.fcMissing, raiseTarget: raiseTarget, breakpoint: breakpoint,
       ppm: ppm, reasons: reasons, needed: needed, dose: dose, dosePpm: dosePpm, doseIsLabel: doseIsLabel,
       labelDose: labelDose, labelPpm: labelPpm, ccLow: cc != null && cc < 0
     });
+  }
+
+  function shockPlanStep(shock) {
+    const d = shock.dose;
+    const why = [];
+    if (shock.fcAssumed) why.push('Free chlorine was left blank, so this counts it as 0.');
+    if (shock.reasons && shock.reasons.fcNearZero) why.push('Free chlorine is near 0.');
+    if (shock.reasons && shock.reasons.cc) why.push('Combined chlorine is ' + ppmText(shock.cc) + ' ppm.');
+    if (shock.reasons && shock.reasons.cloudy) why.push('The water is cloudy or green.');
+    const direct = !!(shock.product && shock.product.direct);
+    return {
+      key: 'shock',
+      title: 'Shock is needed',
+      chemical: shock.product.name,
+      amountMain: d.amountMain,
+      amountAlso: d.amountAlso || '',
+      gray: d.gray || '',
+      bagsFirst: !!(shock.product && shock.product.bags),
+      why: (why.join(' ') + ' Add ' + ppmText(shock.ppm) + ' ppm of free chlorine.').trim(),
+      how: direct
+        ? 'Add it in the evening, with the pump running. Broadcast it over a wide area in the deepest part of the pool. Do not pre-dissolve it. Do not mix it with other products, and do not put it in a floater or feeder. Brush any granules that settle until they dissolve.'
+        : (shock.product.granular
+          ? 'Add it in the evening with the pump running. Pre-dissolve the granules in a bucket of pool water, then pour that in.'
+          : 'Add it in the evening. Pour it slowly around the pool with the pump running.'),
+      pumpBefore: 'Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal.',
+      pumpWhile: 'Keep pump running.',
+      note: direct ? 'Use the whole bag once it is opened. Do not save an opened bag.' : '',
+      swimMax: shock.product.swimMax || 4,
+      warn: '',
+      waitKind: 'normal'
+    };
+  }
+
+  function applyShockStep(steps, input) {
+    const shock = shockAdvice(input, input && input.shockProduct);
+    if (!shock.needed || !shock.dose || !shock.dose.amountMain || shock.dose.amountMain === 'None') return;
+    const step = shockPlanStep(shock);
+    const idx = steps.findIndex(s => s.key === 'fc' && !s.info);
+    if (idx >= 0) steps.splice(idx, 1, step);
+    else {
+      const later = steps.findIndex(s => s.key === 'alum' || s.key === 'h2o2');
+      steps.splice(later >= 0 ? later : steps.length, 0, step);
+    }
+    const alum = steps.find(s => s.key === 'alum' && s.hold);
+    if (alum) alum.hold = 'Add the shock above first, then retest. Add aluminum sulfate only if it is still cloudy.';
   }
 
   function toFloz(amount, unit) {
