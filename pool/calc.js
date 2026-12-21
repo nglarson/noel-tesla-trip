@@ -349,6 +349,13 @@
         detail: 'Keep the pump running before you retest, and before any chlorine. Keep peroxide and chlorine hours apart. Retest before you swim.'
       };
     }
+    // Baking soda and borax do not react with each other. Acid, chlorine, and peroxide still wait 4 hours.
+    if (next && /baking/i.test(step.chemical || '') && /borax/i.test(next.chemical || '')) {
+      return {
+        headline: 'Wait about 15–30 minutes',
+        detail: 'You can add baking soda and borax in the same session. Keep the pump running, then broadcast the borax separately. Do not mix the dry chemicals in the same bucket. Baking soda also nudges pH up a little. If pH is only a little low, retest first so you do not overshoot.'
+      };
+    }
     const headline = 'Wait at least 4 hours';
     if (!next) {
       let detail = 'Keep the pump running, then retest before you swim or add anything else.';
@@ -403,6 +410,10 @@
   const BREAKPOINT_FACTOR = 10;
   const FC_NEAR_ZERO = 1;
   const CUPS_PER_LB = 2;
+  // HTH Pool Care Shock Advanced, EPA Reg. No. 1258-1343. The bag photo cuts off the last
+  // digit; HTH and the EPA listing give calcium hypochlorite 56.44%.
+  const HTH_PCT = 56.44;
+  const HTH_GAL_PER_BAG = 13500;
 
   function ppmRound(n) {
     if (!isFinite(n)) return 0;
@@ -432,13 +443,34 @@
     return 'about ' + label + (Math.abs(n - 1) < 0.05 ? ' one-pound bag' : ' one-pound bags');
   }
 
+  function bagHeadline(lb) {
+    const n = Math.round(lb * 10) / 10;
+    const whole = Math.abs(n - Math.round(n)) < 0.05;
+    const num = whole ? String(Math.round(n)) : n.toFixed(1);
+    const main = num + (Math.abs(n - 1) < 0.05 ? ' bag' : ' bags');
+    let frac = '';
+    const halves = Math.round(n * 2) / 2;
+    if (!whole && Math.abs(n - halves) < 0.06) {
+      const w = Math.floor(halves + 1e-9);
+      if (Math.abs(halves - w - 0.5) < 0.01) {
+        frac = (w ? String(w) : '') + '½ 1 lb ' + (halves <= 1.01 ? 'bag' : 'bags');
+      }
+    }
+    return {main: main, also: frac ? frac + ' · ' + lbText(lb) : lbText(lb), n: n, partial: !whole};
+  }
+
   function resolveProduct(id, strength) {
-    if (id === 'cal65') return dryProduct('cal65', 'Calcium hypochlorite (cal-hypo) 65%', 65, {cal: true});
-    if (id === 'cal73') return dryProduct('cal73', 'Calcium hypochlorite (cal-hypo) 73%', 73, {cal: true});
-    if (id === 'dichlor') return dryProduct('dichlor', 'Dichlor 56%', 56, {cyaAdd: true});
+    if (id === 'cal65') return dryProduct('cal65', 'Calcium hypochlorite (cal-hypo) 65%', 65, {cal: true, bags: true});
+    if (id === 'cal73') return dryProduct('cal73', 'Calcium hypochlorite (cal-hypo) 73%', 73, {cal: true, bags: true});
+    if (id === 'dichlor') return dryProduct('dichlor', 'Dichlor 56%', 56, {cyaAdd: true, bags: true});
     if (id === 'mps') return {id: 'mps', mps: true, granular: true, name: 'Non-chlorine shock (potassium monopersulfate)'};
-    const spec = chlorineSpec(strength);
-    return {id: 'liquid', liquid: true, pct: spec.pct, per: spec.per, name: 'Liquid chlorine (sodium hypochlorite) ' + spec.label};
+    if (id === 'liquid') {
+      const spec = chlorineSpec(strength);
+      return {id: 'liquid', liquid: true, pct: spec.pct, per: spec.per, name: 'Liquid chlorine (sodium hypochlorite) ' + spec.label};
+    }
+    return dryProduct('hth', 'HTH Pool Care Shock Advanced (cal-hypo 56.44%, 1 lb bag)', HTH_PCT, {
+      cal: true, bags: true, direct: true, noCya: true, swimMax: 4, labelGalPerBag: HTH_GAL_PER_BAG
+    });
   }
 
   function dryProduct(id, name, pct, extra) {
@@ -468,14 +500,28 @@
     };
   }
 
+  function bagAmount(lb) {
+    const cups = lb * CUPS_PER_LB;
+    const vol = volumeText(cups);
+    const bags = bagHeadline(lb);
+    const cupBit = vol.main + (vol.also ? ' (' + vol.also + ')' : '');
+    return {
+      amountMain: bags.main, amountAlso: bags.also,
+      gray: [ozText(lb * 16), cupBit, 'cups are approximate, level measuring cups'].join(' · '),
+      floz: null, pounds: lb, ounces: lb * 16, cups: roundQuarter(cups),
+      bags: bags.n, partialBag: bags.partial
+    };
+  }
+
   function doseAmount(product, ppm, volume) {
     if (!(ppm > 0)) {
-      return {amountMain: 'None', amountAlso: '', gray: 'No shock to add.', floz: 0, pounds: 0, ounces: 0, cups: 0};
+      return {amountMain: 'None', amountAlso: '', gray: 'No shock to add.', floz: 0, pounds: 0, ounces: 0, cups: 0, bags: 0};
     }
     const scale = volume / BASE;
     if (product.liquid) return liquidAmount(ppm * product.per * scale);
-    if (product.mps) return {amountMain: 'No chlorine dose', amountAlso: '', gray: 'Non-chlorine shock does not raise free chlorine.', floz: 0, pounds: 0, ounces: 0, cups: 0};
-    return dryAmount(ppm * product.ozPerPpm * scale / 16);
+    if (product.mps) return {amountMain: 'No chlorine dose', amountAlso: '', gray: 'Non-chlorine shock does not raise free chlorine.', floz: 0, pounds: 0, ounces: 0, cups: 0, bags: 0};
+    const lb = ppm * product.ozPerPpm * scale / 16;
+    return product.bags ? bagAmount(lb) : dryAmount(lb);
   }
 
   function shockAdvice(input, productId) {
@@ -503,10 +549,27 @@
     const ppm = Math.max(raiseTarget, breakpoint);
     const reasons = {cc: cc != null && cc >= CC_SHOCK_MIN, cloudy: cloudy, fcNearZero: fcNearZero};
     const needed = (reasons.cc || reasons.cloudy || reasons.fcNearZero) && ppm > 0;
+    const chemDose = doseAmount(product, ppm, volume);
+    let dose = chemDose;
+    let doseIsLabel = false;
+    let dosePpm = ppm;
+    let labelDose = null;
+    let labelPpm = null;
+    if (product.labelGalPerBag && product.ozPerPpm) {
+      const labelLb = volume / product.labelGalPerBag;
+      const scale = volume / BASE;
+      labelPpm = (labelLb * 16) / (product.ozPerPpm * scale);
+      labelDose = bagAmount(labelLb);
+      if (!needed && ppm > 0) {
+        dose = labelDose;
+        doseIsLabel = true;
+        dosePpm = labelPpm;
+      }
+    }
     return Object.assign(base, {
       fc: fc, cc: cc, fcNearZero: fcNearZero, raiseTarget: raiseTarget, breakpoint: breakpoint,
-      ppm: ppm, reasons: reasons, needed: needed, dose: doseAmount(product, ppm, volume),
-      ccLow: cc != null && cc < 0
+      ppm: ppm, reasons: reasons, needed: needed, dose: dose, dosePpm: dosePpm, doseIsLabel: doseIsLabel,
+      labelDose: labelDose, labelPpm: labelPpm, ccLow: cc != null && cc < 0
     });
   }
 
@@ -574,7 +637,8 @@
     shock: {
       AVCL_OZ: AVCL_OZ, LB_PER_GAL: LB_PER_GAL, CH_PER_FC: CH_PER_FC, CYA_PER_FC: CYA_PER_FC,
       SHOCK_FC_FRACTION: SHOCK_FC_FRACTION, SHOCK_FC_MIN: SHOCK_FC_MIN, CC_SHOCK_MIN: CC_SHOCK_MIN,
-      BREAKPOINT_FACTOR: BREAKPOINT_FACTOR, FC_NEAR_ZERO: FC_NEAR_ZERO, CUPS_PER_LB: CUPS_PER_LB
+      BREAKPOINT_FACTOR: BREAKPOINT_FACTOR, FC_NEAR_ZERO: FC_NEAR_ZERO, CUPS_PER_LB: CUPS_PER_LB,
+      HTH_PCT: HTH_PCT, HTH_GAL_PER_BAG: HTH_GAL_PER_BAG
     }
   };
 });
