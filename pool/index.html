@@ -17,7 +17,7 @@
 <header>
   <div>
     <h1>Pool Care</h1>
-    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v14</span></div>
+    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v15</span></div>
   </div>
   <button type="button" id="shareapp">Share this app</button>
 </header>
@@ -99,6 +99,34 @@
   <section class="card" id="plan">
     <h2>Plan</h2>
     <div id="steps"></div>
+  </section>
+
+  <section class="card" id="since">
+    <h2>Chemicals added since last test</h2>
+    <div id="sincelist"></div>
+    <button type="button" class="ghost" id="logchemopen">Log another chemical</button>
+    <div id="logchem" hidden>
+      <label for="chemname">Chemical</label>
+      <select id="chemname">
+        <option value="Baking Soda">Baking Soda</option>
+        <option value="Borax">Borax</option>
+        <option value="HTH Shock Advanced">HTH Shock Advanced</option>
+        <option value="Liquid Chlorine">Liquid Chlorine</option>
+        <option value="Muriatic Acid">Muriatic Acid</option>
+        <option value="Stabilizer (CYA)">Stabilizer (CYA)</option>
+        <option value="Calcium Increaser">Calcium Increaser</option>
+        <option value="Aluminum Sulfate">Aluminum Sulfate</option>
+        <option value="Other">Other</option>
+      </select>
+      <div id="chemother" hidden>
+        <label for="chemothername">Name</label>
+        <input id="chemothername" type="text" maxlength="80" placeholder="Chemical name">
+      </div>
+      <label for="chemamt">Amount</label>
+      <input id="chemamt" type="text" maxlength="80" placeholder="2 cups">
+      <p class="warn" id="chemwarn" hidden>Enter the chemical and the amount.</p>
+      <button type="button" id="chemadd">Add to log</button>
+    </div>
   </section>
 
   <section class="card" id="shocklog">
