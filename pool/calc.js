@@ -123,7 +123,7 @@
       const lb = (ppm / 10) * 3 * scale;
       steps.push(powderStep({
         key: 'ta', title: 'Alkalinity is low', chemical: 'Baking soda',
-        lb: lb, density: DENSITY.soda,
+        lb: lb, density: DENSITY.soda, unit: 'soda',
         why: 'Baking soda raises total alkalinity so pH can hold steady.',
         how: 'Sprinkle it slowly over the pool with the pump running.',
         after: 'Run pump at least 4 hours before retesting and doing the next step.',
@@ -146,7 +146,7 @@
       const lb = ((7.4 - r.ph) / 0.2) * 1.5 * scale;
       const step = powderStep({
         key: 'ph', title: 'pH is low', chemical: 'Borax',
-        lb: lb, density: DENSITY.borax,
+        lb: lb, density: DENSITY.borax, unit: 'borax',
         why: 'Borax raises pH without pushing alkalinity up the way soda ash does.',
         how: 'Dissolve it in a bucket of pool water first, then pour it in with the pump running.',
         after: 'Run pump at least 4 hours before retesting and doing the next step.'
@@ -388,13 +388,30 @@
 
   function powderStep(o) {
     const cups = o.lb * o.density;
-    const vol = volumeText(cups);
-    const grayBits = [lbText(o.lb)];
-    if (o.ounces != null) grayBits.unshift(ozText(o.ounces));
-    grayBits.push('cups are approximate, level measuring cups');
+    const cupLabel = cupWords(cups);
+    let amountMain, amountAlso, gray;
+    if (o.unit === 'soda') {
+      // 2.1 cups per pound. Under 1 lb the dose is cups. At 1 lb or more it is pounds, with cups beside them.
+      amountMain = o.lb < 1 ? cupLabel : lbText(o.lb) + ' (' + cupLabel + ')';
+      amountAlso = '';
+      gray = 'cups are approximate, level measuring cups';
+    } else if (o.unit === 'borax') {
+      // 2.3 cups per pound. Cups only.
+      amountMain = cupLabel;
+      amountAlso = '';
+      gray = 'cups are approximate, level measuring cups';
+    } else {
+      const vol = volumeText(cups);
+      const grayBits = [lbText(o.lb)];
+      if (o.ounces != null) grayBits.unshift(ozText(o.ounces));
+      grayBits.push('cups are approximate, level measuring cups');
+      amountMain = vol.main;
+      amountAlso = vol.also;
+      gray = grayBits.join(' · ');
+    }
     return {
       key: o.key, title: o.title, chemical: o.chemical,
-      amountMain: vol.main, amountAlso: vol.also, gray: grayBits.join(' · '),
+      amountMain: amountMain, amountAlso: amountAlso, gray: gray,
       pounds: o.lb, cups: roundQuarter(cups), floz: null,
       why: o.why, how: o.how,
       pumpBefore: 'Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal.',
