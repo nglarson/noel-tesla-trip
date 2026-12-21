@@ -20,7 +20,8 @@ function read() {
     strength: chlorinePercent(),
     strengthChoice: $('str').value,
     customPct: $('strpct').value,
-    half: $('half').checked
+    half: $('half').checked,
+    shockProduct: $('shockprod') ? $('shockprod').value : 'hth'
   };
 }
 
@@ -178,7 +179,7 @@ function renderShock(plan) {
   syncShockLabels();
   const advice = PoolCalc.shockAdvice(read(), $('shockprod').value);
   const bits = [];
-  if (advice.fcMissing) {
+  if (advice.fcMissing && !advice.needed) {
     bits.push('<div class="verdict no">Enter free chlorine</div>');
     bits.push('<p>Enter a free chlorine reading to see if shock is recommended, and how much to add.</p>');
     bits.push(targetLine(advice));
@@ -194,6 +195,12 @@ function renderShock(plan) {
     if (advice.reasons.fcNearZero) why.push(`Free chlorine is near 0 (${PoolCalc.ppmText(advice.fc)} ppm).`);
     bits.push('<div class="verdict yes">Shock is recommended</div>');
     bits.push('<ul class="reasons">' + why.map(w => `<li>${esc(w)}</li>`).join('') + '</ul>');
+    if (advice.fcAssumed) bits.push('<p>Free chlorine was left blank, so this counts it as 0.</p>');
+    if (advice.dose && advice.dose.amountMain && advice.dose.amountMain !== 'None') {
+      bits.push(`<div class="amt">${amountLine(advice.dose)}</div>`);
+      bits.push(`<p>${esc(advice.product.name)}</p>`);
+      bits.push(`<div class="gray">${esc(advice.dose.gray || '')}</div>`);
+    }
   } else if (advice.cloudy && advice.ppm <= 0) {
     bits.push('<div class="verdict no">Do not add more shock yet</div>');
     bits.push(`<p>The water is cloudy, but free chlorine is already at the shock level (${PoolCalc.ppmText(advice.target)} ppm). Run pump at least 4 hours before retesting.</p>`);
@@ -213,13 +220,15 @@ function renderShock(plan) {
       bits.push(`<p><b>ppm to raise:</b> ${esc(PoolCalc.ppmText(advice.ppm))}</p>`);
       bits.push(`<p>${esc(raiseExplain(advice))}</p>`);
     }
-    if (advice.product.bags) {
-      bits.push(`<div class="amt">${amountLine(advice.dose)}</div>`);
-      bits.push(`<p>${esc(advice.product.name)}</p>`);
-    } else {
-      bits.push(`<div class="amt">${esc(advice.product.name)} · ${amountLine(advice.dose)}</div>`);
+    if (!advice.needed) {
+      if (advice.product.bags) {
+        bits.push(`<div class="amt">${amountLine(advice.dose)}</div>`);
+        bits.push(`<p>${esc(advice.product.name)}</p>`);
+      } else {
+        bits.push(`<div class="amt">${esc(advice.product.name)} · ${amountLine(advice.dose)}</div>`);
+      }
+      bits.push(`<div class="gray">${esc(advice.dose.gray || '')}</div>`);
     }
-    bits.push(`<div class="gray">${esc(advice.dose.gray || '')}</div>`);
     if (advice.doseIsLabel) bits.push(`<p>This is the bag's weekly dose: 1 lb (1 bag) per 13,500 gallons, about ${esc(PoolCalc.ppmText(advice.dosePpm))} ppm free chlorine.</p>`);
     else if (advice.labelDose) bits.push(`<p>The bag's weekly dose for this pool is ${esc(advice.labelDose.amountMain)} (${esc(advice.labelDose.amountAlso)}). That is 1 lb per 13,500 gallons, about ${esc(PoolCalc.ppmText(advice.labelPpm))} ppm. These readings need the larger amount above.</p>`);
     if (advice.product.direct) bits.push('<p>Use the whole bag once it is opened. Do not save an opened bag.</p>');
@@ -328,9 +337,14 @@ function render() {
     return;
   }
   $('steps').innerHTML = intro + plan.steps.map(step => {
-    const bits = [`<div class="step"><h3>${step.n}. ${esc(step.title)}</h3>`,
-      `<div class="amt">${esc(step.chemical)} · ${amountLine(step)}</div>`,
-      `<div class="gray">${esc(step.gray || '')}</div>`];
+    const bits = [`<div class="step"><h3>${step.n}. ${esc(step.title)}</h3>`];
+    if (step.bagsFirst) {
+      bits.push(`<div class="amt">${amountLine(step)}</div>`);
+      bits.push(`<p>${esc(step.chemical)}</p>`);
+    } else {
+      bits.push(`<div class="amt">${esc(step.chemical)} · ${amountLine(step)}</div>`);
+    }
+    bits.push(`<div class="gray">${esc(step.gray || '')}</div>`);
     if (step.waitHeadline) bits.push(`<div class="wait"><b>${esc(step.waitHeadline)}</b><span>${esc(step.waitDetail || '')}</span></div>`);
     if (step.hold) bits.push(`<div class="hold">${esc(step.hold)}</div>`);
     if (step.warn) bits.push(`<div class="warn">${esc(step.warn)}</div>`);
@@ -647,4 +661,14 @@ if (!$('logwhen').value) $('logwhen').value = nowLocal();
 if (!$('logunit').options.length) syncLogUnits();
 render();
 renderHist();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  let refreshing = false;
+  if (navigator.serviceWorker.controller) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+  }
+  navigator.serviceWorker.register('sw.js');
+}
