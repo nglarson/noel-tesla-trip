@@ -1,0 +1,122 @@
+// Run from the repo root while a static server serves this folder:
+// node pool/strip-photo.test.js http://127.0.0.1:8765/pool/index.html
+const {chromium} = require('playwright');
+const path = require('path');
+
+const base = process.argv[2] || 'http://127.0.0.1:8765/pool/index.html';
+const red = process.argv[3] || '/tmp/strip-red.png';
+const blue = process.argv[4] || '/tmp/strip-blue.png';
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+async function photoInfo(page, id) {
+  return page.evaluate(async (id) => {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('pool_photos', 1);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const blob = await new Promise(resolve => {
+      const tx = db.transaction('strips', 'readonly');
+      const req = tx.objectStore('strips').get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+    db.close();
+    if (!blob) return null;
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bmp, 0, 0);
+    const dot = ctx.getImageData(Math.round(bmp.width * 0.5), Math.round(bmp.height * 0.12), 1, 1).data;
+    return {w: bmp.width, h: bmp.height, type: blob.type, dot: [dot[0], dot[1], dot[2]]};
+  }, id);
+}
+
+async function history(page) {
+  return page.evaluate(() => JSON.parse(localStorage.getItem('pool_history') || '[]'));
+}
+
+async function scan(page, file) {
+  await page.click('#scanopen');
+  await page.setInputFiles('#scanfile', file);
+  await page.waitForSelector('#scanuse', {state: 'visible'});
+  await page.click('#scanuse');
+  await page.waitForSelector('#scandlg', {state: 'hidden'});
+}
+
+(async () => {
+  const browser = await chromium.launch({channel: 'chrome', headless: true, args: ['--no-sandbox']});
+  const page = await browser.newPage({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true});
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('dialog', d => d.accept());
+  await page.goto(base, {waitUntil: 'domcontentloaded'});
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({waitUntil: 'domcontentloaded'});
+
+  await scan(page, red);
+  await page.click('#save');
+  await page.waitForSelector('.stripthumb img');
+  const saved = (await history(page))[0];
+  assert(saved && saved.hasPhoto && saved.scanned, 'saved test is missing hasPhoto');
+  assert(!JSON.stringify(saved).includes('data:image'), 'photo was stored in localStorage');
+  const info = await photoInfo(page, saved.id);
+  assert(info && info.type === 'image/jpeg', 'stored file is not a jpeg');
+  assert(Math.max(info.w, info.h) === 900, 'long edge is ' + (info && Math.max(info.w, info.h)));
+  assert(info.dot[0] > 180 && info.dot[1] < 80 && info.dot[2] < 80, 'saved photo includes the guide dots ' + JSON.stringify(info.dot));
+
+  await page.locator('#hist').screenshot({path: path.join('/opt/cursor/artifacts', 'pool_strip_history.png')});
+  await page.click('.stripthumb');
+  await page.waitForSelector('#photodlg', {state: 'visible'});
+  const view = await page.locator('#photoview').evaluate(img => img.naturalWidth);
+  assert(view === 900, 'viewer width ' + view);
+  await page.click('#photoclose');
+  await page.waitForSelector('#photodlg', {state: 'hidden'});
+
+  await page.locator('#hist .delbtn').click();
+  await page.waitForSelector('.stripthumb', {state: 'detached'});
+  await page.click('#toast .undo');
+  await page.waitForSelector('.stripthumb img');
+  assert((await photoInfo(page, saved.id)) !== null, 'undo lost the photo');
+
+  await page.locator('#hist .delbtn').click();
+  await page.waitForTimeout(7000);
+  assert(await photoInfo(page, saved.id) === null, 'photo remained after undo expired');
+
+  await scan(page, blue);
+  await page.evaluate(() => { indexedDB.open = () => { throw new Error('private'); }; });
+  await page.click('#save');
+  await page.waitForTimeout(200);
+  const afterFail = (await history(page))[0];
+  assert(afterFail && afterFail.scanned && !afterFail.hasPhoto, 'save failed when IndexedDB was blocked');
+  assert(errors.length === 0, errors.join('\n'));
+
+  await page.evaluate(() => location.reload());
+  await page.waitForLoadState('domcontentloaded');
+  await scan(page, red);
+  await page.click('#save');
+  await page.waitForSelector('.stripthumb img');
+  const keep = (await history(page))[0];
+  await page.evaluate((photo) => {
+    const fillers = Array.from({length: 39}, (_, i) => ({id: 'fill' + i, at: new Date().toISOString(), readings: {fc: 1, ph: 7.4, ta: 100, cya: 40, th: 250}, plan: []}));
+    localStorage.setItem('pool_history', JSON.stringify(fillers.concat([photo])));
+  }, keep);
+  await page.click('#save');
+  await page.waitForTimeout(300);
+  const left = await history(page);
+  assert(left.length === 40, 'history cap ' + left.length);
+  assert(!left.some(item => item.id === keep.id), 'old photo test was not trimmed');
+  assert(await photoInfo(page, keep.id) === null, 'trimmed photo was kept');
+
+  await page.screenshot({path: path.join('/opt/cursor/artifacts', 'pool_strip_history.png'), clip: {x: 0, y: 0, width: 390, height: 420}});
+  console.log('STRIP PHOTO TESTS PASSED');
+  await browser.close();
+})().catch(err => {
+  console.error('FAIL', err);
+  process.exit(1);
+});

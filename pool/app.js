@@ -369,20 +369,24 @@ const trash = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true
 function stamp(at) {
   return new Date(at).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 }
-let undoTimer = null, undoRun = null;
-function hideUndo() {
+let undoTimer = null, undoRun = null, undoPhotos = [];
+function finishUndo(dropPhotos) {
+  const photos = undoPhotos;
+  undoPhotos = [];
   clearTimeout(undoTimer);
   undoTimer = null;
   undoRun = null;
   $('toast').hidden = true;
   $('toast').innerHTML = '';
+  if (dropPhotos) photos.forEach(id => deletePhoto(id));
 }
-function showUndo(label, restore) {
-  hideUndo();
+function showUndo(label, restore, photoIds) {
+  finishUndo(true);
   undoRun = restore;
+  undoPhotos = photoIds || [];
   $('toast').hidden = false;
   $('toast').innerHTML = `${esc(label)} - <button type="button" class="undo">Undo</button>`;
-  undoTimer = setTimeout(hideUndo, 6000);
+  undoTimer = setTimeout(() => finishUndo(true), 6000);
 }
 function renderHist() {
   const list = LS.get(HIST, []);
@@ -402,8 +406,10 @@ function renderHist() {
     const r = item.readings || {};
     const doses = (item.plan || []).map(p => `${p.n}. ${esc(p.chemical === 'Alum' ? 'Aluminum Sulfate (alum)' : p.chemical)} ${esc(p.amount)}`).join('<br>');
     const via = item.scanned ? ' · scanned' : '';
-    return `<div class="hist"><b>${esc(when)}</b>${via}<br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div><button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
+    const thumb = item.hasPhoto ? `<button type="button" class="stripthumb" data-photo="${esc(item.id)}" aria-label="View scanned strip"><img alt="Scanned test strip"></button>` : '';
+    return `<div class="hist"><b>${esc(when)}</b>${via}<br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div>${thumb}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
   }).join('');
+  fillThumbs();
 }
 function deleteOne(id) {
   const list = LS.get(HIST, []);
@@ -421,7 +427,7 @@ function deleteOne(id) {
     cur.splice(Math.min(i, cur.length), 0, item);
     LS.set(HIST, cur);
     renderHist();
-  });
+  }, item.hasPhoto ? [item.id] : []);
 }
 function deleteAll() {
   const list = LS.get(HIST, []);
@@ -432,25 +438,34 @@ function deleteAll() {
   showUndo('All saved items deleted', () => {
     LS.set(HIST, list);
     renderHist();
-  });
+  }, list.filter(item => item.hasPhoto).map(item => item.id));
 }
 
-function saveTest() {
+async function saveTest() {
   const input = read();
   const plan = PoolCalc.build(input);
+  const id = Date.now().toString(36);
+  const scanned = fromScan;
+  const photo = scanned ? pendingStrip : null;
+  let hasPhoto = false;
+  if (photo) hasPhoto = await putPhoto(id, photo);
+  pendingStrip = null;
+  fromScan = false;
   const list = LS.get(HIST, []);
   list.unshift({
-    id: Date.now().toString(36),
+    id: id,
     at: new Date().toISOString(),
     readings: plan.readings,
     volume: plan.volume,
     strength: plan.strength,
     half: plan.half,
-    scanned: fromScan,
+    scanned: scanned,
+    hasPhoto: hasPhoto,
     plan: snapshotPlan(plan)
   });
-  fromScan = false;
+  const dropped = list.slice(40);
   LS.set(HIST, list.slice(0, 40));
+  dropped.forEach(item => { if (item.hasPhoto) deletePhoto(item.id); });
   renderHist();
 }
 
@@ -496,6 +511,8 @@ $('shareapp').addEventListener('click', async () => {
   copyShareLink();
 });
 $('hist').addEventListener('click', e => {
+  const photo = e.target.closest('[data-photo]');
+  if (photo) { openPhoto(photo.dataset.photo); return; }
   const b = e.target.closest('[data-del]');
   if (b) deleteOne(b.dataset.del);
 });
@@ -503,10 +520,11 @@ $('delall').addEventListener('click', deleteAll);
 $('toast').addEventListener('click', e => {
   if (!e.target.closest('.undo') || !undoRun) return;
   const restore = undoRun;
-  hideUndo();
+  finishUndo(false);
   restore();
 });
 let fromScan = false;
+let pendingStrip = null;
 let scanStream = null, scanMarks = null, scanView = null;
 const STRIP_KEY = 'pool_strip';
 function stripType() { return PoolScan.STRIPS[$('striptype').value] || PoolScan.STRIPS['6']; }
@@ -566,7 +584,95 @@ function readCanvasImage() {
   const hits = PoolScan.scanStrip(frame.data, canvas.width, canvas.height, scanMarks, stripType());
   showReview(hits);
 }
+function stripJpeg(image) {
+  const max = 900;
+  const scale = Math.min(1, max / Math.max(image.width, image.height));
+  const w = Math.max(1, Math.round(image.width * scale));
+  const h = Math.max(1, Math.round(image.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').drawImage(image, 0, 0, w, h);
+  return new Promise(resolve => canvas.toBlob(blob => resolve(blob), 'image/jpeg', 0.78));
+}
+function photoDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('no indexedDB')); return; }
+    const req = indexedDB.open('pool_photos', 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains('strips')) req.result.createObjectStore('strips');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function putPhoto(id, blob) {
+  try {
+    const db = await photoDb();
+    const ok = await new Promise(resolve => {
+      const tx = db.transaction('strips', 'readwrite');
+      tx.objectStore('strips').put(blob, id);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    });
+    db.close();
+    return ok;
+  } catch (e) { return false; }
+}
+async function getPhoto(id) {
+  try {
+    const db = await photoDb();
+    const blob = await new Promise(resolve => {
+      const tx = db.transaction('strips', 'readonly');
+      const req = tx.objectStore('strips').get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+    db.close();
+    return blob;
+  } catch (e) { return null; }
+}
+function deletePhoto(id) {
+  photoDb().then(db => {
+    const tx = db.transaction('strips', 'readwrite');
+    tx.objectStore('strips').delete(id);
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => db.close();
+  }).catch(() => {});
+}
+let thumbGen = 0;
+const thumbUrls = new Map();
+async function fillThumbs() {
+  const gen = ++thumbGen;
+  thumbUrls.forEach(url => URL.revokeObjectURL(url));
+  thumbUrls.clear();
+  const buttons = [...$('hist').querySelectorAll('[data-photo]')];
+  for (const btn of buttons) {
+    const blob = await getPhoto(btn.dataset.photo);
+    if (gen !== thumbGen || !blob) continue;
+    const url = URL.createObjectURL(blob);
+    thumbUrls.set(btn.dataset.photo, url);
+    const img = btn.querySelector('img');
+    if (img) img.src = url;
+  }
+}
+let viewUrl = null;
+async function openPhoto(id) {
+  const blob = await getPhoto(id);
+  if (!blob) return;
+  if (viewUrl) URL.revokeObjectURL(viewUrl);
+  viewUrl = URL.createObjectURL(blob);
+  $('photoview').src = viewUrl;
+  $('photodlg').showModal();
+}
+function closePhoto() {
+  if ($('photodlg').open) $('photodlg').close();
+  $('photoview').removeAttribute('src');
+  if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
+}
 function loadBitmap(bmp) {
+  pendingStrip = null;
   const max = 1000;
   const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const w = Math.max(2, Math.round(bmp.width * scale));
@@ -638,7 +744,8 @@ function scanPointer(e) {
 $('scancanvas').addEventListener('pointerdown', scanPointer);
 $('scancanvas').addEventListener('pointermove', e => { if (drag) scanPointer(e); });
 $('scancanvas').addEventListener('pointerup', scanPointer);
-$('scanuse').addEventListener('click', () => {
+$('photoclose').addEventListener('click', closePhoto);
+$('scanuse').addEventListener('click', async () => {
   $('scanreview').querySelectorAll('[data-read]').forEach(input => {
     const field = input.dataset.read;
     if (field === 'br' || !$(field)) return;
@@ -647,6 +754,11 @@ $('scanuse').addEventListener('click', () => {
     $(field).value = v;
   });
   fromScan = true;
+  pendingStrip = null;
+  if (scanView && scanView.image) {
+    try { pendingStrip = await stripJpeg(scanView.image); }
+    catch (e) { pendingStrip = null; }
+  }
   syncStrength();
   saveSettings();
   render();
