@@ -258,6 +258,7 @@
     }
 
     steps.forEach((s, i) => { s.n = i + 1; });
+    assignWaits(steps, aim);
     return {volume: volume, half: half, scale: scale, strength: chlorine.pct, readings: r, aim: aim, status: st, steps: steps,
       combined: isFinite(r.fc) && isFinite(r.tc) ? Math.round((r.tc - r.fc) * 10) / 10 : null};
   }
@@ -281,6 +282,95 @@
   function provisional(step, text) {
     step.provisional = true;
     step.hold = text;
+  }
+
+  function addedName(step) {
+    if (!step) return 'the next chemical';
+    if (step.key === 'ta') return /baking/i.test(step.chemical) ? 'baking soda' : 'muriatic acid';
+    if (step.key === 'ph') return /borax/i.test(step.chemical) ? 'borax' : 'muriatic acid';
+    if (step.key === 'cya') return step.info ? 'the drain and refill' : 'stabilizer';
+    if (step.key === 'fc') return step.info ? 'more chlorine' : 'liquid chlorine';
+    if (step.key === 'alum') return 'aluminum sulfate';
+    if (step.key === 'h2o2') return 'hydrogen peroxide';
+    return 'the next chemical';
+  }
+
+  function isAcid(step) {
+    return !!step && /muriatic|acid/i.test(step.chemical || '');
+  }
+
+  // Every gap is at least 4 hours with the pump running. CYA and aluminum sulfate keep their longer waits.
+  function assignWaits(steps, aim) {
+    const swimAt = aim && aim.target ? aim.target : 3;
+    steps.forEach((step, i) => {
+      const next = steps[i + 1] || null;
+      const wait = describeWait(step, next, steps.length === 1, swimAt);
+      step.waitHeadline = wait.headline;
+      step.waitDetail = wait.detail;
+      step.pumpAfter = wait.headline + '. ' + wait.detail;
+    });
+  }
+
+  function describeWait(step, next, only, swimAt) {
+    if (step.key === 'alum') {
+      const headline = 'Wait at least 8–12 hours';
+      let detail = 'Run the pump 1–2 hours, then turn the pump OFF. Vacuum to waste, refill, and retest before any other chemical.';
+      if (next) detail += ' Do that before ' + addedName(next) + '.';
+      else detail += (only ? ' This is the only step.' : ' This is the last step.') + ' Do not swim until the water is clear and you have retested.';
+      return {headline: headline, detail: detail};
+    }
+    if (step.waitKind === 'cya') {
+      const headline = 'Wait at least 24–48 hours';
+      let detail = 'Keep the pump running, then retest CYA.';
+      if (next) detail += ' Wait that long before ' + addedName(next) + '. That next amount is an estimate until you retest.';
+      else detail += (only ? ' This is the only chemical.' : ' This is the last chemical.') + ' Retest before you swim.';
+      return {headline: headline, detail: detail};
+    }
+    if (step.key === 'cya' && step.info) {
+      let detail = 'Run the pump before you retest and before any chemical.';
+      if (next) detail += ' That includes ' + addedName(next) + '.';
+      return {headline: 'Wait at least 4 hours after refill', detail: detail};
+    }
+    if (step.key === 'fc' && step.info) {
+      if (next && next.key === 'h2o2') {
+        return {
+          headline: 'Wait at least 4 hours',
+          detail: 'Do not add chlorine and hydrogen peroxide together. Keep the pump running, and keep them hours apart, before hydrogen peroxide. Retest before you swim.'
+        };
+      }
+      return {
+        headline: 'Wait at least 4 hours',
+        detail: 'Do not add more chlorine. Keep the pump running, then retest. Swim only when free chlorine is at or below ' + swimAt + ' ppm.'
+      };
+    }
+    if (step.key === 'h2o2') {
+      return {
+        headline: 'Wait at least 4 hours',
+        detail: 'Keep the pump running before you retest, and before any chlorine. Keep peroxide and chlorine hours apart. Retest before you swim.'
+      };
+    }
+    const headline = 'Wait at least 4 hours';
+    if (!next) {
+      let detail = 'Keep the pump running, then retest before you swim or add anything else.';
+      if (step.key === 'fc') detail = 'Keep the pump running, then retest. Swim only when free chlorine is at or below ' + swimAt + ' ppm.';
+      else if (step.key === 'ph') detail = 'Keep the pump running, then retest. Swim only when pH is about 7.2–7.6.';
+      else if (isAcid(step)) detail = 'Keep the pump running, then retest alkalinity and pH before you swim or add anything else.';
+      const lead = only ? 'This is the only chemical. ' : 'This is the last chemical. ';
+      return {headline: headline, detail: lead + detail};
+    }
+    const name = addedName(next);
+    let detail = 'Keep the pump running before adding ' + name + '.';
+    if (next.info && next.key === 'cya') detail = 'Keep the pump running, then retest, before you drain and refill.';
+    else if (next.info && next.key === 'fc') detail = 'Keep the pump running, then retest. Do not add more chlorine.';
+    else if (isAcid(step) && next.key === 'fc' && !next.info) detail = 'Do not add acid and chlorine together. Keep the pump running before adding ' + name + '.';
+    else if (/baking/i.test(step.chemical || '') && isAcid(next)) detail = 'Do not add baking soda and acid together. Keep the pump running before adding ' + name + '.';
+    else if (isAcid(step) && /borax/i.test(next.chemical || '')) detail = 'Do not add acid and borax together. Keep the pump running before adding ' + name + '.';
+    else if (step.key === 'fc' && !step.info) detail = 'Do not add chlorine and ' + name + ' together. Keep the pump running before adding ' + name + '.';
+    if (!next.info && (next.key === 'ph' || next.key === 'fc' || next.key === 'alum' || next.provisional)) {
+      detail += ' Retest first. That next amount is an estimate until you do.';
+    }
+    if (next.key === 'alum') detail += ' Add aluminum sulfate only if it is still cloudy.';
+    return {headline: headline, detail: detail};
   }
 
   function powderStep(o) {

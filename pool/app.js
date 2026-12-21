@@ -198,6 +198,7 @@ function renderShock(plan) {
     bits.push(`<p>${esc(raiseExplain(advice))}</p>`);
     bits.push(`<div class="amt">${esc(advice.product.name)} · ${amountLine(advice.dose)}</div>`);
     bits.push(`<div class="gray">${esc(advice.dose.gray || '')}</div>`);
+    bits.push(`<div class="wait"><b>Wait at least 4 hours</b><span>Keep the pump running before any other chemical, then retest. Do not add shock and another chemical together. Swim only when free chlorine is at or below ${esc(String(advice.aim.target))} ppm.</span></div>`);
     bits.push('<p class="gray">Estimate only.</p>');
     bits.push(sideEffect(advice.product, advice.ppm, advice));
     if (advice.needed && plan.steps.some(s => s.key === 'fc' && !s.info)) {
@@ -296,7 +297,10 @@ function render() {
   if (plan.aim.warn) aim += ' CYA is above 50, so chlorine gets weak.';
   if (plan.combined != null) aim += ` Combined chlorine is about ${plan.combined} ppm (total minus free).`;
   $('aim').textContent = aim;
-  const intro = `<div class="pre">Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal. One chemical at a time. Retest between steps. Everything after the first step is an estimate until you retest.</div>`;
+  const hard = plan.status.th === 'low' || plan.status.th === 'high'
+    ? ' Hardness is out of range. This plan does not dose it. If you add calcium increaser yourself, keep it at least 4 hours away from these chemicals.'
+    : '';
+  const intro = `<div class="pre">Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal. One chemical at a time. Each step says how long to wait before the next chemical. Retest before you add the next one.${hard}</div>`;
   if (!plan.steps.length) {
     $('steps').innerHTML = intro + '<p>These readings are in range, and the water is not marked cloudy. No chemical dose right now. Keep the pump on its normal schedule and test again in a few days.</p>';
     return;
@@ -305,6 +309,7 @@ function render() {
     const bits = [`<div class="step"><h3>${step.n}. ${esc(step.title)}</h3>`,
       `<div class="amt">${esc(step.chemical)} · ${amountLine(step)}</div>`,
       `<div class="gray">${esc(step.gray || '')}</div>`];
+    if (step.waitHeadline) bits.push(`<div class="wait"><b>${esc(step.waitHeadline)}</b><span>${esc(step.waitDetail || '')}</span></div>`);
     if (step.hold) bits.push(`<div class="hold">${esc(step.hold)}</div>`);
     if (step.warn) bits.push(`<div class="warn">${esc(step.warn)}</div>`);
     if (step.note) bits.push(`<p class="gray">${esc(step.note)}</p>`);
@@ -312,7 +317,6 @@ function render() {
     bits.push(`<p><b>How.</b> ${esc(step.how)}</p>`);
     if (step.pumpBefore) bits.push(`<p><b>Pump before.</b> ${esc(step.pumpBefore)}</p>`);
     if (step.pumpWhile) bits.push(`<p><b>While adding.</b> ${esc(step.pumpWhile)}</p>`);
-    if (step.pumpAfter) bits.push(`<p><b>After.</b> ${esc(step.pumpAfter)}</p>`);
     bits.push('</div>');
     return bits.join('');
   }).join('');
