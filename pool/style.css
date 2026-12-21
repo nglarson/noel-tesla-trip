@@ -47,6 +47,8 @@ button.sm{width:auto;min-height:44px}
 details{margin-top:8px}
 summary{font-size:17px;font-weight:650;min-height:44px;display:flex;align-items:center}
 .hist{border-top:1px solid var(--line);padding:10px 0;font-size:14px}
+.added{margin:8px 0 0;color:var(--ok);font-weight:650}
+.markbtn{margin-top:8px}
 .stripthumb{display:block;width:100%;min-height:72px;margin-top:8px;padding:0;background:#111;border-radius:12px;overflow:hidden}
 .stripthumb img{width:100%;max-height:160px;object-fit:contain;display:block;background:#111}
 #photodlg{width:min(96vw,520px);max-height:96vh;border:0;border-radius:16px;padding:12px;background:#0b3a4a}

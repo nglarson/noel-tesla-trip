@@ -290,8 +290,7 @@ function saveShock() {
   const parsed = whenVal ? new Date(whenVal) : new Date();
   const at = isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
   const note = $('lognote').value.trim();
-  const list = LS.get(HIST, []);
-  list.unshift({
+  pushHistory({
     id: Date.now().toString(36),
     at: at,
     kind: 'shock',
@@ -307,13 +306,65 @@ function saveShock() {
       volume: effect.volume
     }
   });
-  LS.set(HIST, list.slice(0, 40));
   $('lognote').value = '';
   $('logwhen').value = nowLocal();
+  render();
   renderHist();
   renderShockEffect();
 }
 
+let shownSteps = [];
+function doseLabel(step) {
+  if (!step) return '';
+  return step.amountAlso ? step.amountMain + ' (' + step.amountAlso + ')' : (step.amountMain || '');
+}
+function clock(at) {
+  return new Date(at).toLocaleString('en-US', {hour: 'numeric', minute: '2-digit'});
+}
+function sinceLastTest() {
+  const list = LS.get(HIST, []);
+  const out = [];
+  for (const item of list) {
+    if (item.kind === 'chem' || item.kind === 'shock') out.push(item);
+    else break;
+  }
+  return out;
+}
+function addedSince(step) {
+  const name = step.chemical;
+  const amount = doseLabel(step);
+  return sinceLastTest().find(item => item.kind === 'chem' && item.chem && item.chem.name === name && item.chem.amount === amount);
+}
+function pushHistory(item) {
+  const list = LS.get(HIST, []);
+  list.unshift(item);
+  const dropped = list.slice(40);
+  LS.set(HIST, list.slice(0, 40));
+  dropped.forEach(old => { if (old.hasPhoto) deletePhoto(old.id); });
+}
+function logChem(name, amount) {
+  pushHistory({
+    id: Date.now().toString(36),
+    at: new Date().toISOString(),
+    kind: 'chem',
+    chem: {name: name, amount: amount}
+  });
+  render();
+  renderHist();
+}
+function renderSince() {
+  const rows = sinceLastTest();
+  if (!rows.length) {
+    $('sincelist').innerHTML = '<p class="muted">Nothing added since the last test.</p>';
+    return;
+  }
+  $('sincelist').innerHTML = rows.map(item => {
+    const shock = item.kind === 'shock' && item.shock;
+    const name = shock ? item.shock.name : (item.chem && item.chem.name) || '';
+    const amount = shock ? item.shock.amountText : (item.chem && item.chem.amount) || '';
+    return `<div class="hist"><b>${esc(stamp(item.at))}</b><br>${esc(name)} · ${esc(amount)}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
+  }).join('');
+}
 function render() {
   const plan = PoolCalc.build(read());
   renderShock(plan);
@@ -332,8 +383,10 @@ function render() {
     ? ' Hardness is out of range. This plan does not dose it. If you add calcium increaser yourself, keep it at least 4 hours away from these chemicals.'
     : '';
   const intro = `<div class="pre">Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal. One chemical at a time. Each step says how long to wait before the next chemical. Retest before you add the next one.${hard}</div>`;
+  shownSteps = plan.steps;
   if (!plan.steps.length) {
     $('steps').innerHTML = intro + '<p>These readings are in range, and the water is not marked cloudy. No chemical dose right now. Keep the pump on its normal schedule and test again in a few days.</p>';
+    renderSince();
     return;
   }
   $('steps').innerHTML = intro + plan.steps.map(step => {
@@ -353,9 +406,15 @@ function render() {
     bits.push(`<p><b>How.</b> ${esc(step.how)}</p>`);
     if (step.pumpBefore) bits.push(`<p><b>Pump before.</b> ${esc(step.pumpBefore)}</p>`);
     if (step.pumpWhile) bits.push(`<p><b>While adding.</b> ${esc(step.pumpWhile)}</p>`);
+    if (!step.info) {
+      const added = addedSince(step);
+      if (added) bits.push(`<p class="added">Added at ${esc(clock(added.at))}</p>`);
+      else bits.push(`<button type="button" class="ghost markbtn" data-mark="${step.n}">Mark added</button>`);
+    }
     bits.push('</div>');
     return bits.join('');
   }).join('');
+  renderSince();
 }
 
 function snapshotPlan(plan) {
@@ -394,6 +453,9 @@ function renderHist() {
   if (!list.length) { $('hist').innerHTML = '<p class="muted">Nothing saved yet.</p>'; return; }
   $('hist').innerHTML = list.map(item => {
     const when = stamp(item.at);
+    if (item.kind === 'chem' && item.chem) {
+      return `<div class="hist"><b>${esc(when)}</b> · Added<br>${esc(item.chem.name)} · ${esc(item.chem.amount)}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
+    }
     if (item.kind === 'shock' && item.shock) {
       const s = item.shock;
       const rise = s.mps ? 'No free chlorine rise' : `Estimated free chlorine rise ${s.fcRise} ppm`;
@@ -417,26 +479,31 @@ function deleteOne(id) {
   if (i < 0) return;
   const item = list[i];
   const when = stamp(item.at);
-  const noun = item.kind === 'shock' ? 'shock log' : 'test';
+  const noun = item.kind === 'shock' ? 'shock log' : item.kind === 'chem' ? 'chemical' : 'test';
   if (!confirm(`Delete the ${noun} from ${when}?`)) return;
   list.splice(i, 1);
   LS.set(HIST, list);
+  render();
   renderHist();
-  showUndo(item.kind === 'shock' ? 'Shock deleted' : 'Test deleted', () => {
+  const undoLabel = item.kind === 'shock' ? 'Shock deleted' : item.kind === 'chem' ? 'Chemical deleted' : 'Test deleted';
+  showUndo(undoLabel, () => {
     const cur = LS.get(HIST, []);
     cur.splice(Math.min(i, cur.length), 0, item);
     LS.set(HIST, cur);
+    render();
     renderHist();
   }, item.hasPhoto ? [item.id] : []);
 }
 function deleteAll() {
   const list = LS.get(HIST, []);
   if (!list.length) return;
-  if (!confirm('Delete all saved tests and shock logs?')) return;
+  if (!confirm('Delete all saved tests, shock logs, and chemicals?')) return;
   LS.set(HIST, []);
+  render();
   renderHist();
   showUndo('All saved items deleted', () => {
     LS.set(HIST, list);
+    render();
     renderHist();
   }, list.filter(item => item.hasPhoto).map(item => item.id));
 }
@@ -451,8 +518,7 @@ async function saveTest() {
   if (photo) hasPhoto = await putPhoto(id, photo);
   pendingStrip = null;
   fromScan = false;
-  const list = LS.get(HIST, []);
-  list.unshift({
+  pushHistory({
     id: id,
     at: new Date().toISOString(),
     readings: plan.readings,
@@ -463,15 +529,37 @@ async function saveTest() {
     hasPhoto: hasPhoto,
     plan: snapshotPlan(plan)
   });
-  const dropped = list.slice(40);
-  LS.set(HIST, list.slice(0, 40));
-  dropped.forEach(item => { if (item.hasPhoto) deletePhoto(item.id); });
+  render();
   renderHist();
 }
 
 $('form').addEventListener('input', () => { syncStrength(); saveSettings(); render(); });
 $('form').addEventListener('change', () => { syncStrength(); saveSettings(); render(); });
 $('save').addEventListener('click', saveTest);
+$('steps').addEventListener('click', e => {
+  const b = e.target.closest('[data-mark]');
+  if (!b) return;
+  const step = shownSteps[Number(b.dataset.mark) - 1];
+  if (!step || step.info) return;
+  logChem(step.chemical, doseLabel(step));
+});
+$('sincelist').addEventListener('click', e => {
+  const b = e.target.closest('[data-del]');
+  if (b) deleteOne(b.dataset.del);
+});
+$('logchemopen').addEventListener('click', () => { $('logchem').hidden = !$('logchem').hidden; });
+$('chemname').addEventListener('change', () => { $('chemother').hidden = $('chemname').value !== 'Other'; });
+$('chemadd').addEventListener('click', () => {
+  const picked = $('chemname').value;
+  const name = picked === 'Other' ? $('chemothername').value.trim() : picked;
+  const amount = $('chemamt').value.trim();
+  if (!name || !amount) { $('chemwarn').hidden = false; return; }
+  $('chemwarn').hidden = true;
+  $('chemamt').value = '';
+  $('chemothername').value = '';
+  $('logchem').hidden = true;
+  logChem(name, amount);
+});
 $('shockprod').addEventListener('change', () => { shockChosen = true; saveSettings(); render(); });
 $('logtype').addEventListener('change', () => { logChosen = true; logFamily = ''; syncLogUnits(); saveSettings(); renderShockEffect(); });
 $('logunit').addEventListener('change', () => { saveSettings(); renderShockEffect(); });
