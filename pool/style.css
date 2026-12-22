@@ -30,6 +30,22 @@ button.sm{width:auto;min-height:44px}
 .step{border-top:1px solid var(--line);padding:12px 0}
 .step:first-child{border-top:0}
 .step h3{margin:0 0 4px;font-size:17px}
+.shockstep h3{margin:0 0 10px}
+.shocksec{margin:10px 0;padding:12px;border-radius:12px;background:#f4f8f9}
+.shocksec h4{margin:0 0 8px;font-size:16px;line-height:1.3;font-weight:700}
+.shocksec p{margin:0;font-size:16px;line-height:1.45}
+.shockstatus.need{background:var(--lowbg)}
+.shockstatus.ok{background:var(--okbg)}
+.shockneed,.shockhow,.shocknext{margin:0;padding:0 0 0 1.15em}
+.shockneed li,.shockhow li,.shocknext li{margin:8px 0;font-size:16px;line-height:1.45}
+.shockneed li:last-child,.shockhow li:last-child,.shocknext li:last-child{margin-bottom:0}
+.shockneed select{margin-top:8px}
+.shockamt{display:block;margin-top:4px;font-size:18px;font-weight:700;line-height:1.35}
+.shockmath{margin-top:12px}
+.shockmath .why p{margin:6px 0}
+.shockmath .why p:first-child{margin-top:8px}
+.shockstep .markrow{margin-top:12px}
+.shockstep .added{margin-top:12px}
 .amt{font-size:20px;font-weight:700;margin:4px 0}
 .gray{color:var(--muted);font-size:13px}
 .warn{background:#fff4e5;color:#8a4b08;border-radius:8px;padding:8px;margin-top:8px;font-size:14px}

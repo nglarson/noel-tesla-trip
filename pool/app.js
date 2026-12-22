@@ -39,6 +39,7 @@ function syncStrength() {
 let shockChosen = false;
 let shockProduct = 'hth';
 let shockDetailsOpen = false;
+let shockMathOpen = false;
 function saveSettings() {
   const s = read();
   s.shockProd = shockProduct;
@@ -92,12 +93,7 @@ function productSelectHtml() {
     ['cal73', 'Calcium hypochlorite (cal-hypo) 73%'],
     ['dichlor', 'Dichlor 56%']
   ];
-  return `<label for="shockprod">Shock product</label><select id="shockprod">${opts.map(([v, label]) => `<option value="${v}"${v === shockProduct ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select><p class="muted">Trichlor tablets are not for shocking. They dissolve slowly and add a lot of CYA.</p>`;
-}
-function swimLine(product, aim) {
-  if (product && product.swimMax) return 'Do not swim until free chlorine is at or below ' + product.swimMax + ' ppm. Retest first.';
-  const t = aim && aim.target ? aim.target : 3;
-  return 'Swim when free chlorine is back at or below ' + t + ' ppm for this CYA. That is often the next day. Retest first.';
+  return `<select id="shockprod" aria-label="Shock product">${opts.map(([v, label]) => `<option value="${v}"${v === shockProduct ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
 }
 function targetLine(advice) {
   let s = `Target shock FC: ${PoolCalc.ppmText(advice.target)} ppm. That is 40% of CYA`;
@@ -138,41 +134,209 @@ function sideEffect(product, ppm, advice) {
 function shockAdviceNow() {
   return PoolCalc.shockAdvice(read(), shockProduct);
 }
-function shockDetailHtml(advice, plan) {
-  const bits = [];
-  if (advice.needed) {
-    const why = [];
-    if (advice.reasons && advice.reasons.cc) why.push('Combined chlorine is ' + PoolCalc.ppmText(advice.cc) + ' ppm (0.5 ppm or more).');
-    if (advice.reasons && advice.reasons.cloudy) why.push('The water is marked cloudy or green.');
-    if (advice.reasons && advice.reasons.fcNearZero) why.push('Free chlorine is near 0 (' + PoolCalc.ppmText(advice.fc) + ' ppm).');
-    if (why.length) bits.push('<ul class="reasons">' + why.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>');
-    if (advice.fcAssumed) bits.push('<p>Free chlorine was left blank, so this counts it as 0.</p>');
-  } else if (advice.fcMissing) {
-    bits.push('<p>Enter a free chlorine reading to see if shock is recommended, and how much to add.</p>');
-  } else if (advice.cloudy && advice.ppm <= 0) {
-    bits.push('<p>The water is cloudy, but free chlorine is already at the shock level (' + esc(PoolCalc.ppmText(advice.target)) + ' ppm). Run pump at least 4 hours before retesting.</p>');
-  } else {
-    bits.push('<p>These readings do not call for a shock.' + (advice.ppm > 0 ? ' A weekly shock is optional; the estimate is below.' : '') + '</p>');
+function joinPhrases(parts) {
+  if (!parts.length) return '';
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return parts[0] + ', and ' + parts[1];
+  return parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1];
+}
+function ordinal(n) {
+  const v = n % 100;
+  if (v >= 11 && v <= 13) return n + 'th';
+  switch (n % 10) {
+    case 1: return n + 'st';
+    case 2: return n + 'nd';
+    case 3: return n + 'rd';
+    default: return n + 'th';
   }
+}
+function lbsAmt(lb) {
+  const r = Math.round(lb * 10) / 10;
+  const num = Math.abs(r - Math.round(r)) < 0.05 ? String(Math.round(r)) : r.toFixed(1);
+  return num + (Math.abs(+num - 1) < 0.05 ? ' lb' : ' lbs');
+}
+function ozAmt(oz) {
+  const r = Math.round(oz * 10) / 10;
+  return (Math.abs(r - Math.round(r)) < 0.05 ? String(Math.round(r)) : r.toFixed(1)) + ' oz';
+}
+function levelCupsText(cups) {
+  const c = PoolCalc.roundQuarter(cups);
+  const whole = Math.floor(c + 1e-9);
+  const rem = Math.round((c - whole) * 4);
+  const parts = ['', '1/4', '1/2', '3/4'];
+  let label;
+  let n = c;
+  if (rem === 4) { label = String(whole + 1); n = whole + 1; }
+  else if (rem === 0) label = String(whole);
+  else if (whole === 0) label = parts[rem];
+  else label = whole + ' ' + parts[rem];
+  return label + (Math.abs(n - 1) < 0.001 ? ' level cup' : ' level cups');
+}
+function bagsAmt(n) {
+  const num = Math.round(n * 10) / 10;
+  const shown = Math.abs(num - Math.round(num)) < 0.05 ? String(Math.round(num)) : String(num);
+  return shown + (Math.abs(num - 1) < 0.05 ? ' bag' : ' bags');
+}
+function shockAmountText(advice) {
+  const dose = advice.dose || {};
+  const product = advice.product || {};
+  if (product.bags && dose.bags) {
+    return bagsAmt(dose.bags) + ' (' + lbsAmt(dose.pounds) + ' / approx. ' + levelCupsText(dose.cups) + ' / ' + ozAmt(dose.ounces) + ')';
+  }
+  if (product.liquid) {
+    let s = dose.amountMain || '';
+    if (dose.amountAlso) s += ' (' + dose.amountAlso + ')';
+    if (dose.gray) s += (s ? ' / ' : '') + dose.gray;
+    return s;
+  }
+  if (product.granular && dose.pounds) {
+    return lbsAmt(dose.pounds) + ' (approx. ' + levelCupsText(dose.cups) + ' / ' + ozAmt(dose.ounces) + ')';
+  }
+  return doseLabel(dose);
+}
+function bagOpenNote(bags) {
+  const n = Math.round(bags * 10) / 10;
+  if (!(n > 0)) return '';
+  const whole = Math.abs(n - Math.round(n)) < 0.05;
+  if (whole) return 'Use the whole bag once it is opened. Do not save an opened bag.';
+  const next = Math.ceil(n - 1e-9);
+  return 'Because you cannot safely save a partially opened bag of shock, we recommend adding the full ' + ordinal(next) + ' bag once opened.';
+}
+function shockHasDose(advice) {
+  return !!(advice && advice.dose && advice.dose.amountMain && advice.dose.amountMain !== 'None' && (advice.doseIsLabel || advice.ppm > 0 || advice.needed));
+}
+function phNeedsFix(advice) {
+  const ph = advice && advice.ph;
+  return !isFinite(ph) || ph < 7.2 || ph > 7.4;
+}
+function shockStatusHeading(advice) {
+  if (advice.needed) return '🔴 Water Status: Shock Required';
+  if (advice.fcMissing) return '⚪ Water Status: Free chlorine needed';
+  return '🟢 Water Status: Shock Not Required';
+}
+function shockStatusSentence(advice) {
+  const target = PoolCalc.ppmText(advice.target);
+  if (advice.needed) {
+    const parts = [];
+    if (advice.reasons && advice.reasons.cloudy) parts.push('Your water is marked cloudy/green');
+    if (advice.reasons && advice.reasons.cc) parts.push('Combined Chlorine is high (' + PoolCalc.ppmText(advice.cc) + ' ppm)');
+    if (advice.fcAssumed) parts.push('Free chlorine was left blank, so it is counted as 0 ppm');
+    else if (advice.reasons && advice.reasons.fcNearZero) parts.push('Free chlorine is near 0 (' + PoolCalc.ppmText(advice.fc) + ' ppm)');
+    const lead = parts.length ? joinPhrases(parts) + '. ' : '';
+    return lead + 'Your target shock level is ' + target + ' ppm.';
+  }
+  if (advice.fcMissing) return 'Enter a free chlorine reading to see if shock is recommended, and how much to add.';
+  if (advice.cloudy && !(advice.ppm > 0)) {
+    return 'Your water is marked cloudy/green, but free chlorine is already at the shock level (' + target + ' ppm).';
+  }
+  let s = 'These readings do not call for a shock.';
+  if (shockHasDose(advice)) s += ' A weekly shock is optional.';
+  s += ' Your target shock level is ' + target + ' ppm.';
+  return s;
+}
+function shockStatusHtml(advice) {
+  const kind = advice.needed ? 'need' : 'ok';
+  const bits = ['<section class="shocksec shockstatus ' + kind + '"><h4>' + shockStatusHeading(advice) + '</h4>'];
+  bits.push('<p>' + esc(shockStatusSentence(advice)) + '</p>');
   if (advice.ccLow) bits.push('<div class="warn">Total chlorine is below free chlorine. Check those two readings.</div>');
+  bits.push('</section>');
+  return bits.join('');
+}
+function shockNeedHtml(advice) {
+  const bits = ['<section class="shocksec"><h4>📦 What You Need</h4><ul class="shockneed">'];
+  bits.push('<li><b>Product:</b> ' + productSelectHtml() + '</li>');
+  bits.push('<li><b>Amount:</b> <span class="shockamt">' + esc(shockAmountText(advice)) + '</span></li>');
+  if (advice.product && advice.product.bags && advice.dose && advice.dose.bags) {
+    bits.push('<li><b>Note:</b> ' + esc(bagOpenNote(advice.dose.bags)) + '</li>');
+  }
+  bits.push('</ul></section>');
+  return bits.join('');
+}
+function shockApplySteps(advice, plan) {
+  const product = advice.product || {};
+  const steps = [];
+  if (phNeedsFix(advice)) {
+    steps.push(isFinite(advice.ph)
+      ? 'Adjust pH to 7.2–7.4 before shocking. pH is ' + advice.ph + ' right now.'
+      : 'Adjust pH to 7.2–7.4 before shocking.');
+  }
+  steps.push('Wait until evening to add the shock, and ensure your pool pump is running.');
+  if (product.direct) {
+    steps.push('Do not pre-dissolve the shock, do not mix it with other products, and do not put it in a floater or feeder. (Note: Trichlor tablets are for daily maintenance, not for shocking.)');
+    steps.push('Broadcast (scatter) the granules over a wide area in the deepest part of the pool.');
+    steps.push('Brush any granules that settle on the bottom until they are fully dissolved.');
+  } else if (product.mps) {
+    steps.push('Do not mix it with other products. (Note: Trichlor tablets are for daily maintenance, not for shocking.)');
+    steps.push('Follow the label. Pre-dissolve the granules in a bucket of pool water if the label says to, then pour slowly around the pool.');
+    steps.push('Non-chlorine shock does not raise free chlorine. Keep a chlorine residual for sanitizing.');
+  } else if (product.granular) {
+    steps.push('Do not mix it with other products. (Note: Trichlor tablets are for daily maintenance, not for shocking.)');
+    steps.push('Pre-dissolve the granules in a bucket of pool water.');
+    steps.push('Pour slowly around the pool.');
+  } else {
+    steps.push('Do not mix it with other products. (Note: Trichlor tablets are for daily maintenance, not for shocking.)');
+    steps.push('Pour slowly around the pool.');
+  }
+  if (plan && plan.steps && plan.steps.some(s => s.key === 'h2o2')) {
+    steps.push('Keep shock and peroxide hours apart.');
+  }
+  return steps;
+}
+function shockApplyHtml(advice, plan) {
+  return '<section class="shocksec"><h4>🛠️ How to Apply</h4><ol class="shockhow">' +
+    shockApplySteps(advice, plan).map(s => '<li>' + esc(s) + '</li>').join('') +
+    '</ol></section>';
+}
+function nextChemName(step) {
+  if (!step) return 'the next chemical';
+  if (step.key === 'alum') return 'Aluminum Sulfate';
+  if (step.key === 'h2o2') return 'hydrogen peroxide';
+  if (step.key === 'cya' && step.info) return 'the drain and refill';
+  if (step.key === 'fc' && step.info) return 'more chlorine';
+  return step.chemical || 'the next chemical';
+}
+function shockNextFollow(advice, plan, optional) {
+  const swimMax = (advice.product && advice.product.swimMax) || 4;
+  if (!optional && plan && plan.steps) {
+    const i = plan.steps.findIndex(s => s.key === 'shock');
+    const next = i >= 0 ? plan.steps[i + 1] : null;
+    if (next && next.key === 'alum') {
+      return 'If the water is still cloudy: You may need to add Aluminum Sulfate. Wait to see your new test results before adding this.';
+    }
+    if (next) return 'Wait until you retest before adding ' + nextChemName(next) + '.';
+  }
+  return 'Swim only when free chlorine is back at or below ' + swimMax + ' ppm.';
+}
+function shockNextHtml(advice, plan, optional) {
+  return '<section class="shocksec"><h4>⏱️ Next Steps</h4><ul class="shocknext">' +
+    '<li>Keep the pump running and wait at least 4 hours.</li>' +
+    '<li>Retest your water.</li>' +
+    '<li>' + esc(shockNextFollow(advice, plan, optional)) + '</li>' +
+    '</ul></section>';
+}
+function shockMathHtml(advice) {
+  const bits = ['<details class="shockmath"' + (shockMathOpen ? ' open' : '') + '><summary>Math &amp; chemistry details</summary><div class="why">'];
   bits.push(targetLine(advice));
   if (!advice.fcMissing && (advice.doseIsLabel || advice.ppm > 0)) {
-    if (!advice.doseIsLabel) bits.push('<p>' + esc(raiseExplain(advice)) + '</p>');
+    if (!advice.doseIsLabel && advice.ppm > 0) bits.push('<p>' + esc(raiseExplain(advice)) + '</p>');
     if (advice.doseIsLabel) bits.push('<p>This is the bag\'s weekly dose: 1 lb (1 bag) per 13,500 gallons, about ' + esc(PoolCalc.ppmText(advice.dosePpm)) + ' ppm free chlorine.</p>');
     else if (advice.labelDose) bits.push('<p>The bag\'s weekly dose for this pool is ' + esc(advice.labelDose.amountMain) + ' (' + esc(advice.labelDose.amountAlso) + '). That is 1 lb per 13,500 gallons, about ' + esc(PoolCalc.ppmText(advice.labelPpm)) + ' ppm.</p>');
     bits.push(sideEffect(advice.product, advice.dosePpm != null ? advice.dosePpm : advice.ppm, advice));
   }
-  const ph = advice.ph;
-  if (!isFinite(ph) || ph < 7.2 || ph > 7.4) {
-    const phLine = isFinite(ph)
-      ? 'pH is ' + ph + '. Fix pH to about 7.2–7.4 before you shock.'
-      : 'Fix pH to about 7.2–7.4 before you shock.';
-    bits.push('<p>' + esc(phLine) + '</p>');
-  }
-  if (plan && plan.steps && plan.steps.some(s => s.key === 'h2o2')) {
-    bits.push('<p>Keep shock and peroxide hours apart.</p>');
-  }
   if (advice.half) bits.push('<p>The half-dose checkbox does not change this shock estimate.</p>');
+  bits.push('</div></details>');
+  return bits.join('');
+}
+function shockSectionsHtml(advice, plan, optional) {
+  const bits = [shockStatusHtml(advice)];
+  if (advice.fcMissing && !advice.needed) return bits.join('');
+  if (shockHasDose(advice) || advice.needed) {
+    bits.push(shockNeedHtml(advice));
+    bits.push(shockApplyHtml(advice, plan));
+    bits.push(shockNextHtml(advice, plan, optional));
+  } else if (!advice.needed) {
+    bits.push(shockNextHtml(advice, plan, optional));
+  }
   return bits.join('');
 }
 function markControls(stepKey, bagsFirst, bags, amount) {
@@ -184,25 +348,16 @@ function markControls(stepKey, bagsFirst, bags, amount) {
 }
 function optionalShockHtml(advice, plan) {
   const bits = ['<details id="shockcalc"' + (shockDetailsOpen ? ' open' : '') + '><summary>' + (advice.fcMissing && !advice.needed ? 'Shock calculator' : 'Optional weekly shock') + '</summary>'];
-  bits.push(productSelectHtml());
-  bits.push(shockDetailHtml(advice, plan));
-  bits.push('<p>' + esc(swimLine(advice.product, advice.aim)) + '</p>');
-  if (!advice.needed && advice.dose && advice.dose.amountMain && advice.dose.amountMain !== 'None' && (advice.doseIsLabel || advice.ppm > 0)) {
-    if (advice.product.bags) {
-      bits.push('<div class="amt">' + amountLine(advice.dose) + '</div>');
-      bits.push('<div class="gray">' + esc(advice.dose.gray || '') + '</div>');
-      const added = sinceLastTest().find(item => item.kind === 'chem' && item.chem && item.chem.stepKey === 'shock');
-      if (added) bits.push('<p class="added">Added at ' + esc(clock(added.at)) + '</p>');
-      else bits.push(markControls('opt', true, advice.dose.bags || 1, ''));
-    } else {
-      bits.push('<div class="amt">' + esc(advice.product.name) + ' · ' + amountLine(advice.dose) + '</div>');
-      bits.push('<div class="gray">' + esc(advice.dose.gray || '') + '</div>');
-      const added = sinceLastTest().find(item => item.kind === 'chem' && item.chem && item.chem.stepKey === 'shock');
-      if (added) bits.push('<p class="added">Added at ' + esc(clock(added.at)) + '</p>');
-      else bits.push(markControls('opt', false, 0, doseLabel(advice.dose)));
-    }
+  bits.push('<div class="shockstep">');
+  bits.push(shockSectionsHtml(advice, plan, true));
+  if (!advice.needed && shockHasDose(advice)) {
+    const added = sinceLastTest().find(item => item.kind === 'chem' && item.chem && item.chem.stepKey === 'shock');
+    if (added) bits.push('<p class="added">Added at ' + esc(clock(added.at)) + '</p>');
+    else if (advice.product.bags) bits.push(markControls('opt', true, advice.dose.bags || 1, ''));
+    else bits.push(markControls('opt', false, 0, doseLabel(advice.dose)));
   }
-  bits.push('</details>');
+  bits.push(shockMathHtml(advice));
+  bits.push('</div></details>');
   return bits.join('');
 }
 
@@ -320,6 +475,8 @@ function renderSince() {
 function render() {
   const open = $('shockcalc');
   if (open) shockDetailsOpen = open.open;
+  const math = document.querySelector('#steps details.shockmath');
+  if (math) shockMathOpen = math.open;
   const plan = PoolCalc.build(read());
   const advice = shockAdviceNow();
   const names = {fc: 'Free chlorine', ph: 'pH', ta: 'Alkalinity', cya: 'CYA', th: 'Hardness'};
@@ -344,11 +501,18 @@ function render() {
     return;
   }
   $('steps').innerHTML = intro + plan.steps.map(step => {
-    const bits = [`<div class="step"><h3>${step.n}. ${esc(step.title)}</h3>`];
     if (step.key === 'shock') {
-      bits.push(productSelectHtml());
-      bits.push(shockDetailHtml(advice, plan));
+      const bits = [`<div class="step shockstep"><h3>${step.n}. ${esc(step.title)}</h3>`];
+      bits.push(shockSectionsHtml(advice, plan, false));
+      const added = addedSince(step);
+      if (added) bits.push(`<p class="added">Added at ${esc(clock(added.at))}</p>`);
+      else if (step.bagsFirst) bits.push(markControls(String(step.n), true, step.bags || 1, ''));
+      else bits.push(markControls(String(step.n), false, 0, doseLabel(step)));
+      bits.push(shockMathHtml(advice));
+      bits.push('</div>');
+      return bits.join('');
     }
+    const bits = [`<div class="step"><h3>${step.n}. ${esc(step.title)}</h3>`];
     if (step.bagsFirst) {
       bits.push(`<div class="amt">${amountLine(step)}</div>`);
       bits.push(`<p>${esc(step.chemical)}</p>`);
@@ -360,7 +524,7 @@ function render() {
     if (step.hold) bits.push(`<div class="hold">${esc(step.hold)}</div>`);
     if (step.warn) bits.push(`<div class="warn">${esc(step.warn)}</div>`);
     if (step.note) bits.push(`<p class="gray">${esc(step.note)}</p>`);
-    if (step.key !== 'shock' && step.why) bits.push(`<p class="why"><b>Why.</b> ${esc(step.why)}</p>`);
+    if (step.why) bits.push(`<p class="why"><b>Why.</b> ${esc(step.why)}</p>`);
     bits.push(`<p><b>How.</b> ${esc(step.how)}</p>`);
     if (!step.info) {
       const added = addedSince(step);
@@ -492,8 +656,17 @@ async function saveTest() {
   renderHist();
 }
 
+let planPointer = false;
 $('form').addEventListener('input', () => { syncStrength(); saveSettings(); render(); });
-$('form').addEventListener('change', () => { syncStrength(); saveSettings(); render(); });
+$('form').addEventListener('change', () => {
+  syncStrength();
+  saveSettings();
+  if (planPointer) return;
+  render();
+});
+$('plan').addEventListener('pointerdown', () => { planPointer = true; });
+document.addEventListener('pointerup', () => { planPointer = false; });
+document.addEventListener('pointercancel', () => { planPointer = false; });
 $('save').addEventListener('click', saveTest);
 $('steps').addEventListener('click', e => {
   const bagBtn = e.target.closest('[data-bag]');
@@ -576,6 +749,7 @@ $('plan').addEventListener('change', e => {
 });
 $('plan').addEventListener('toggle', e => {
   if (e.target.id === 'shockcalc') shockDetailsOpen = e.target.open;
+  if (e.target.classList && e.target.classList.contains('shockmath')) shockMathOpen = e.target.open;
 }, true);
 const SHARE_URL = 'https://nglarson.github.io/noel-tesla-trip/pool/';
 let copyTimer = null;
