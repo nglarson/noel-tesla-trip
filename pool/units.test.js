@@ -41,4 +41,28 @@ assert(alum && /\blb\b/.test(alum.gray), 'alum still shows pounds');
 assert(sodaLb.amountMain.indexOf('lb') > -1 && sodaCups.amountMain.indexOf('cup') > -1, 'history source uses lb or cups');
 assert(borax.amountMain.indexOf('cup') > -1, 'history source for borax is cups');
 
+function waitText(plan) {
+  return plan.steps.map(s => (s.waitDetail || '') + ' ' + (s.why || '') + ' ' + (s.warn || '')).join('\n');
+}
+
+const cyaLow = P.build(Object.assign({}, base, {ta: 70, cya: 20}));
+assert(cyaLow.steps.some(s => s.key === 'cya'), 'expected a CYA step');
+assert(!/\bacid\b/i.test(waitText(cyaLow)), 'CYA/baking soda plan mentioned acid: ' + waitText(cyaLow));
+assert(!cyaLow.steps.some(s => /muriatic/i.test(s.chemical || '')), 'unexpected muriatic step');
+
+const cyaShock = P.build(Object.assign({}, base, {fc: 0, cya: 20}));
+const cyaStep = cyaShock.steps.find(s => s.key === 'cya');
+assert(cyaStep, 'CYA step missing before shock');
+assert(!/\bacid\b/i.test(cyaStep.waitDetail || ''), 'CYA wait mentioned acid: ' + cyaStep.waitDetail);
+
+const acidPlan = P.build(Object.assign({}, base, {ta: 140, ph: 7.8}));
+assert(acidPlan.steps.some(s => /muriatic/i.test(s.chemical || '')), 'expected muriatic acid');
+const acidStep = acidPlan.steps.find(s => s.key === 'ta');
+assert(!acidStep.warn, 'high alkalinity still has a duplicate pH warning');
+assert(/pH/.test(acidStep.why), 'high alkalinity why should mention pH once');
+
+const sodaThenAcid = P.build(Object.assign({}, base, {ta: 70, ph: 7.8}));
+const sodaStep = sodaThenAcid.steps.find(s => s.key === 'ta');
+assert(/baking soda and acid/i.test(sodaStep.waitDetail || ''), 'baking soda before muriatic should warn about acid: ' + sodaStep.waitDetail);
+
 console.log('UNIT TESTS PASSED');

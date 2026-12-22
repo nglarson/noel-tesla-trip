@@ -135,10 +135,9 @@
       steps.push(liquidStep({
         key: 'ta', title: 'Alkalinity is high', chemical: 'Muriatic acid (31%)',
         floz: floz,
-        why: 'Acid lowers alkalinity. It also pulls pH down, so do not chase pH in the same visit.',
+        why: 'Acid lowers alkalinity and also pulls pH down. Retest before you fix pH.',
         how: 'Pour it slowly into the deep end with the pump running. Never add water to acid. Gloves and goggles.',
-        after: 'Run pump at least 4 hours before retesting and doing the next step.',
-        warn: 'This also lowers pH. Retest before you fix pH.'
+        after: 'Run pump at least 4 hours before retesting and doing the next step.'
       }));
     }
 
@@ -207,7 +206,7 @@
         amountAlso: '',
         gray: 'Sunlight and time will bring it down.',
         why: 'Extra chlorine is already in the water. Adding more will not help.',
-        how: 'Leave the cover open if you can, and let the sun work. Or use hydrogen peroxide in the last step, not at the same time as any chlorine.',
+        how: 'Leave the cover open if you can, and let the sun work. Or use hydrogen peroxide in the last step.',
         pumpBefore: 'Run the pump at least 30 minutes so the reading is mixed.',
         pumpAfter: 'Run pump at least 4 hours before retesting.'
       });
@@ -252,8 +251,7 @@
         why: 'Peroxide can knock down a very high chlorine reading, or bridge a switch away from chlorine. It is not a routine sanitizer here.',
         how: 'Read the label for 12% or 35%. Add a small amount with the pump running. NEVER at the same time as chlorine.',
         pumpBefore: 'Run the pump so the water is mixed.',
-        pumpAfter: 'Run pump at least 4 hours before retesting and before any chlorine.',
-        warn: 'Keep peroxide and chlorine hours apart.'
+        pumpAfter: 'Run pump at least 4 hours before retesting and before any chlorine.'
       });
     }
 
@@ -298,7 +296,7 @@
   }
 
   function isAcid(step) {
-    return !!step && /muriatic|acid/i.test(step.chemical || '');
+    return !!step && /muriatic/i.test(step.chemical || '');
   }
 
   // Every gap is at least 4 hours with the pump running. CYA and aluminum sulfate keep their longer waits.
@@ -337,7 +335,7 @@
       if (next && next.key === 'h2o2') {
         return {
           headline: 'Wait at least 4 hours',
-          detail: 'Do not add chlorine and hydrogen peroxide together. Keep the pump running, and keep them hours apart, before hydrogen peroxide. Retest before you swim.'
+          detail: 'Do not add chlorine and hydrogen peroxide together. Keep the pump running before hydrogen peroxide. Retest before you swim.'
         };
       }
       return {
@@ -348,7 +346,7 @@
     if (step.key === 'h2o2') {
       return {
         headline: 'Wait at least 4 hours',
-        detail: 'Keep the pump running before you retest, and before any chlorine. Keep peroxide and chlorine hours apart. Retest before you swim.'
+        detail: 'Keep the pump running before you retest, and before any chlorine. Retest before you swim.'
       };
     }
     // Baking soda and borax do not react with each other. Acid, chlorine, and peroxide still wait 4 hours.
@@ -371,8 +369,7 @@
     const name = addedName(next);
     let detail = 'Keep the pump running before adding ' + name + '.';
     if (next.key === 'shock') {
-      const bags = next.amountMain ? ' (' + next.amountMain + ')' : '';
-      detail = (isAcid(step) ? 'Do not add acid and shock together. ' : 'Do not add this and shock together. ') + 'Keep the pump running before adding shock' + bags + '.';
+      detail = (isAcid(step) ? 'Do not add acid and shock together. ' : 'Do not add this and shock together. ') + 'Keep the pump running before adding shock.';
     } else if (next.info && next.key === 'cya') detail = 'Keep the pump running, then retest, before you drain and refill.';
     else if (next.info && next.key === 'fc') detail = 'Keep the pump running, then retest. Do not add more chlorine.';
     else if (isAcid(step) && next.key === 'fc' && !next.info) detail = 'Do not add acid and chlorine together. Keep the pump running before adding ' + name + '.';
@@ -614,12 +611,12 @@
       gray: d.gray || '',
       bagsFirst: !!(shock.product && shock.product.bags),
       bags: d.bags || 0,
-      why: (why.join(' ') + ' Add ' + ppmText(shock.ppm) + ' ppm of free chlorine.').trim(),
+      why: why.join(' '),
       how: direct
         ? 'Add it in the evening, with the pump running. Broadcast it over a wide area in the deepest part of the pool. Do not pre-dissolve it. Do not mix it with other products, and do not put it in a floater or feeder. Brush any granules that settle until they dissolve.'
         : (shock.product.granular
-          ? 'Add it in the evening with the pump running. Pre-dissolve the granules in a bucket of pool water, then pour that in.'
-          : 'Add it in the evening. Pour it slowly around the pool with the pump running.'),
+          ? 'Add it in the evening with the pump running. Pre-dissolve the granules in a bucket of pool water, then pour that in. Do not mix it with other products.'
+          : 'Add it in the evening. Pour it slowly around the pool with the pump running. Do not mix it with other products.'),
       pumpBefore: 'Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal.',
       pumpWhile: 'Keep pump running.',
       note: direct ? 'Use the whole bag once it is opened. Do not save an opened bag.' : '',
