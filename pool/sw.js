@@ -1,4 +1,4 @@
-const V = 'pool-v16';
+const V = 'pool-v17';
 const SHELL = ['./', './index.html', './app.js', './calc.js', './scan.js', './style.css', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)));

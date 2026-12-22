@@ -17,7 +17,7 @@
 <header>
   <div>
     <h1>Pool Care</h1>
-    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v16</span></div>
+    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v17</span></div>
   </div>
   <button type="button" id="shareapp">Share this app</button>
 </header>
@@ -82,20 +82,6 @@
     <p class="muted">Total hardness changes slowly. Drain and refill, or a calcium increaser, is the usual fix. This plan does not dose it.</p>
   </section>
 
-  <section class="card" id="shockdose">
-    <h2>How much shock to add</h2>
-    <label for="shockprod">Shock product</label>
-    <select id="shockprod">
-      <option value="hth" selected>HTH Pool Care Shock Advanced (cal-hypo 56.44%, 1 lb bag)</option>
-      <option value="liquid">Liquid chlorine (sodium hypochlorite)</option>
-      <option value="cal65">Calcium hypochlorite (cal-hypo) 65%</option>
-      <option value="cal73">Calcium hypochlorite (cal-hypo) 73%</option>
-      <option value="dichlor">Dichlor 56%</option>
-    </select>
-    <p class="muted">Trichlor tablets are not for shocking. They dissolve slowly and add a lot of CYA.</p>
-    <div id="shockout"></div>
-  </section>
-
   <section class="card" id="plan">
     <h2>Plan</h2>
     <div id="steps"></div>
@@ -127,36 +113,6 @@
       <p class="warn" id="chemwarn" hidden>Enter the chemical and the amount.</p>
       <button type="button" id="chemadd">Add to log</button>
     </div>
-  </section>
-
-  <section class="card" id="shocklog">
-    <h2>Shock added</h2>
-    <p class="muted">Log what you added. This is the amount you poured in, not a new dose. Saved on this phone with your tests.</p>
-    <label for="logtype">Shock type</label>
-    <select id="logtype">
-      <option value="hth" selected>HTH Pool Care Shock Advanced (cal-hypo 56.44%, 1 lb bag)</option>
-      <option value="liquid">Liquid chlorine (sodium hypochlorite)</option>
-      <option value="cal65">Calcium hypochlorite (cal-hypo) 65%</option>
-      <option value="cal73">Calcium hypochlorite (cal-hypo) 73%</option>
-      <option value="dichlor">Dichlor 56%</option>
-      <option value="mps">Non-chlorine shock (potassium monopersulfate)</option>
-    </select>
-    <div class="row">
-      <div>
-        <label for="logamt">Amount</label>
-        <input id="logamt" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
-      </div>
-      <div>
-        <label for="logunit">Unit</label>
-        <select id="logunit"></select>
-      </div>
-    </div>
-    <label for="logwhen">Date and time added</label>
-    <input id="logwhen" type="datetime-local">
-    <label for="lognote">Note (optional)</label>
-    <input id="lognote" type="text" maxlength="200" placeholder="optional">
-    <div id="shockeffect"></div>
-    <button type="button" id="shocksave">Save this shock</button>
   </section>
 
   <section class="card">
