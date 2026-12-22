@@ -17,7 +17,7 @@ function assert(cond, msg) {
 
   assert(await page.locator('#shockdose').count() === 0, 'standalone shock dose card is still there');
   assert(await page.locator('#shocklog').count() === 0, 'standalone shock log card is still there');
-  assert((await page.locator('header .ver').innerText()) === 'v17', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v18', 'version');
 
   await page.fill('#fc', '0');
   await page.fill('#cya', '40');
@@ -29,7 +29,13 @@ function assert(cond, msg) {
   assert(shockText.includes('Target shock FC'), 'target missing');
   assert(shockText.includes('Free chlorine is near 0'), 'reason missing');
   assert(shockText.includes('Fix pH to about 7.2'), 'pH reminder missing');
-  assert(shockText.includes('Never mix chemicals'), 'safety missing');
+  assert(shockText.includes('Do not mix'), 'mix note missing');
+  assert(!shockText.includes('Keep shock and peroxide hours apart'), 'peroxide warning on a normal shock');
+  assert(!shockText.includes('Pump before'), 'redundant pump-before line');
+  assert(!shockText.includes('While adding'), 'redundant while-adding line');
+  assert(!shockText.includes('<b>Why.</b>') && !shockText.includes('Why.'), 'shock reason repeated under Why');
+  const swimHits = shockText.split('4 ppm').length - 1;
+  assert(swimHits === 1, 'swim line repeated: ' + swimHits);
   assert(shockText.includes('Broadcast'), 'how missing');
   assert(await shock.locator('[data-bags]').count() === 1, 'bag counter missing');
   assert(shockText.includes('Mark added'), 'mark added missing');
@@ -63,6 +69,8 @@ function assert(cond, msg) {
   await page.locator('#shockcalc summary').click();
   const calc = await page.locator('#shockcalc').innerText();
   assert(calc.includes('Shock is not needed') || calc.includes('do not call for a shock'), 'optional verdict ' + calc.slice(0, 200));
+  assert(!calc.includes('Fix pH to about 7.2'), 'pH reminder shown when pH is already in range');
+  assert(!calc.includes('Keep shock and peroxide hours apart'), 'peroxide warning on optional weekly shock');
   assert(await page.locator('#shockcalc #shockprod').count() === 1, 'optional product select missing');
   assert(await page.locator('#shockcalc [data-bags="opt"]').count() === 1, 'optional bag counter missing');
   await page.locator('#shockcalc [data-bags="opt"]').click();
