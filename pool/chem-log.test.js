@@ -19,7 +19,7 @@ function assert(cond, msg) {
   await page.fill('#fc', '15');
   await page.fill('#ph', '7.4');
   await page.fill('#ta', '100');
-  const infoMarks = await page.locator('#steps .markbtn').count();
+  const infoMarks = await page.locator('#steps .step .markbtn').count();
   assert(infoMarks === 0, 'info-only steps have Mark added: ' + infoMarks);
 
   await page.fill('#fc', '3');
@@ -41,17 +41,18 @@ function assert(cond, msg) {
   since = await page.locator('#sincelist').innerText();
   assert(since.includes('Borax') && since.includes('2 cups'), 'custom chem ' + since);
 
-  await page.selectOption('#logtype', 'hth');
-  await page.selectOption('#logunit', 'bag');
-  await page.fill('#logamt', '1');
-  await page.click('#shocksave');
+  await page.click('#logchemopen');
+  await page.selectOption('#chemname', 'HTH Shock Advanced');
+  await page.locator('#chemamt').click();
+  await page.fill('#chemamt', '1 bag');
+  await page.click('#chemadd');
   since = await page.locator('#sincelist').innerText();
-  assert(since.includes('HTH Pool Care Shock Advanced') && since.includes('one-pound bag'), 'shock in since ' + since);
+  assert(since.includes('HTH Shock Advanced') && since.includes('1 bag'), 'shock in since ' + since);
   assert(since.includes('Baking soda') && since.includes('Borax'), 'chems still in since');
 
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('pool_history')));
-  assert(before.filter(item => item.kind === 'chem').length === 2, 'two chem logs');
-  assert(before.some(item => item.kind === 'shock'), 'shock log stored');
+  assert(before.filter(item => item.kind === 'chem').length === 3, 'three chem logs');
+  assert(before.some(item => item.kind === 'chem' && item.chem && item.chem.name === 'HTH Shock Advanced'), 'shock log stored');
 
   await page.locator('#plan .step').first().screenshot({path: '/opt/cursor/artifacts/pool_mark_added.png'});
   await page.locator('#since').screenshot({path: '/opt/cursor/artifacts/pool_since_list.png'});
