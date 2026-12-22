@@ -613,6 +613,7 @@
       amountAlso: d.amountAlso || '',
       gray: d.gray || '',
       bagsFirst: !!(shock.product && shock.product.bags),
+      bags: d.bags || 0,
       why: (why.join(' ') + ' Add ' + ppmText(shock.ppm) + ' ppm of free chlorine.').trim(),
       how: direct
         ? 'Add it in the evening, with the pump running. Broadcast it over a wide area in the deepest part of the pool. Do not pre-dissolve it. Do not mix it with other products, and do not put it in a floater or feeder. Brush any granules that settle until they dissolve.'

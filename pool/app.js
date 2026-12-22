@@ -333,7 +333,11 @@ function sinceLastTest() {
 function addedSince(step) {
   const name = step.chemical;
   const amount = doseLabel(step);
-  return sinceLastTest().find(item => item.kind === 'chem' && item.chem && item.chem.name === name && item.chem.amount === amount);
+  return sinceLastTest().find(item => {
+    if (item.kind !== 'chem' || !item.chem) return false;
+    if (item.chem.stepKey) return item.chem.stepKey === step.key;
+    return item.chem.name === name && item.chem.amount === amount;
+  });
 }
 function pushHistory(item) {
   const list = LS.get(HIST, []);
@@ -342,15 +346,70 @@ function pushHistory(item) {
   LS.set(HIST, list.slice(0, 40));
   dropped.forEach(old => { if (old.hasPhoto) deletePhoto(old.id); });
 }
-function logChem(name, amount) {
+function logChem(name, amount, stepKey) {
   pushHistory({
     id: Date.now().toString(36),
     at: new Date().toISOString(),
     kind: 'chem',
-    chem: {name: name, amount: amount}
+    chem: {name: name, amount: amount, stepKey: stepKey || ''}
   });
   render();
   renderHist();
+}
+function bagText(n) {
+  const num = Math.round(n * 100) / 100;
+  const shown = Math.abs(num - Math.round(num)) < 0.001 ? String(Math.round(num)) : String(num);
+  return shown + (Math.abs(num - 1) < 0.001 ? ' bag' : ' bags');
+}
+function bagWord(n) {
+  return Number(n) === 1 ? 'bag' : 'bags';
+}
+let editingChem = null, editDraft = '';
+function chemEntry(item, when) {
+  const amount = item.chem && item.chem.amount || '';
+  const name = item.chem && item.chem.name || '';
+  if (editingChem === item.id) {
+    return `<div class="hist"><b>${esc(when)}</b> · Added<br>${esc(name)}<div class="editrow"><input data-editamt value="${esc(editDraft)}" aria-label="Amount"><button type="button" class="sm" data-saveedit="${esc(item.id)}">Save</button><button type="button" class="ghost sm" data-canceledit>Cancel</button></div></div>`;
+  }
+  return `<div class="hist"><b>${esc(when)}</b> · Added<br>${esc(name)} · ${esc(amount)}<div class="rowbtns"><button type="button" class="ghost sm" data-edit="${esc(item.id)}">Edit</button><button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div></div>`;
+}
+function startChemEdit(id) {
+  const item = LS.get(HIST, []).find(x => x.id === id);
+  if (!item || item.kind !== 'chem' || !item.chem) return;
+  editingChem = id;
+  editDraft = item.chem.amount || '';
+  renderSince();
+  renderHist();
+}
+function saveChemEdit(id) {
+  const amount = editDraft.trim();
+  if (!amount) return;
+  const list = LS.get(HIST, []);
+  const item = list.find(x => x.id === id);
+  if (!item || item.kind !== 'chem' || !item.chem) return;
+  item.chem.amount = amount;
+  LS.set(HIST, list);
+  editingChem = null;
+  editDraft = '';
+  render();
+  renderHist();
+}
+function onChemListClick(e) {
+  const edit = e.target.closest('[data-edit]');
+  if (edit) { startChemEdit(edit.dataset.edit); return true; }
+  if (e.target.closest('[data-canceledit]')) {
+    editingChem = null;
+    editDraft = '';
+    renderSince();
+    renderHist();
+    return true;
+  }
+  const save = e.target.closest('[data-saveedit]');
+  if (save) { saveChemEdit(save.dataset.saveedit); return true; }
+  return false;
+}
+function onChemListInput(e) {
+  if (e.target.matches('[data-editamt]')) editDraft = e.target.value;
 }
 function renderSince() {
   const rows = sinceLastTest();
@@ -359,9 +418,9 @@ function renderSince() {
     return;
   }
   $('sincelist').innerHTML = rows.map(item => {
-    const shock = item.kind === 'shock' && item.shock;
-    const name = shock ? item.shock.name : (item.chem && item.chem.name) || '';
-    const amount = shock ? item.shock.amountText : (item.chem && item.chem.amount) || '';
+    if (item.kind === 'chem' && item.chem) return chemEntry(item, stamp(item.at));
+    const name = item.shock && item.shock.name || '';
+    const amount = item.shock && item.shock.amountText || '';
     return `<div class="hist"><b>${esc(stamp(item.at))}</b><br>${esc(name)} · ${esc(amount)}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
   }).join('');
 }
@@ -409,7 +468,12 @@ function render() {
     if (!step.info) {
       const added = addedSince(step);
       if (added) bits.push(`<p class="added">Added at ${esc(clock(added.at))}</p>`);
-      else bits.push(`<button type="button" class="ghost markbtn" data-mark="${step.n}">Mark added</button>`);
+      else if (step.bagsFirst) {
+        const bags = step.bags || 1;
+        bits.push(`<div class="markrow"><div class="bagstep"><button type="button" class="sm" data-bag="-1" data-step="${step.n}" aria-label="Fewer bags">−</button><input data-bags="${step.n}" inputmode="decimal" value="${esc(String(bags))}" aria-label="Bags added"><button type="button" class="sm" data-bag="1" data-step="${step.n}" aria-label="More bags">+</button><span class="bagword">${bagWord(bags)}</span></div><button type="button" class="ghost markbtn" data-mark="${step.n}">Mark added</button></div>`);
+      } else {
+        bits.push(`<div class="markrow"><input class="amtin" data-amt="${step.n}" value="${esc(doseLabel(step))}" aria-label="Amount added"><button type="button" class="ghost markbtn" data-mark="${step.n}">Mark added</button></div>`);
+      }
     }
     bits.push('</div>');
     return bits.join('');
@@ -453,9 +517,7 @@ function renderHist() {
   if (!list.length) { $('hist').innerHTML = '<p class="muted">Nothing saved yet.</p>'; return; }
   $('hist').innerHTML = list.map(item => {
     const when = stamp(item.at);
-    if (item.kind === 'chem' && item.chem) {
-      return `<div class="hist"><b>${esc(when)}</b> · Added<br>${esc(item.chem.name)} · ${esc(item.chem.amount)}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
-    }
+    if (item.kind === 'chem' && item.chem) return chemEntry(item, when);
     if (item.kind === 'shock' && item.shock) {
       const s = item.shock;
       const rise = s.mps ? 'No free chlorine rise' : `Estimated free chlorine rise ${s.fcRise} ppm`;
@@ -537,16 +599,48 @@ $('form').addEventListener('input', () => { syncStrength(); saveSettings(); rend
 $('form').addEventListener('change', () => { syncStrength(); saveSettings(); render(); });
 $('save').addEventListener('click', saveTest);
 $('steps').addEventListener('click', e => {
+  const bagBtn = e.target.closest('[data-bag]');
+  if (bagBtn) {
+    const input = $('steps').querySelector('[data-bags="' + bagBtn.dataset.step + '"]');
+    if (!input) return;
+    let n = parseFloat(input.value);
+    if (!isFinite(n)) n = 1;
+    n = Math.round((n + Number(bagBtn.dataset.bag)) * 100) / 100;
+    if (n < 1) n = 1;
+    input.value = String(n);
+    const word = input.parentElement.querySelector('.bagword');
+    if (word) word.textContent = bagWord(n);
+    return;
+  }
   const b = e.target.closest('[data-mark]');
   if (!b) return;
   const step = shownSteps[Number(b.dataset.mark) - 1];
   if (!step || step.info) return;
-  logChem(step.chemical, doseLabel(step));
+  let amount = '';
+  if (step.bagsFirst) {
+    const input = $('steps').querySelector('[data-bags="' + step.n + '"]');
+    const n = input ? parseFloat(input.value) : NaN;
+    if (!isFinite(n) || n <= 0) return;
+    amount = bagText(n);
+  } else {
+    const input = $('steps').querySelector('[data-amt="' + step.n + '"]');
+    amount = input ? input.value.trim() : '';
+    if (!amount) return;
+  }
+  logChem(step.chemical, amount, step.key);
+});
+$('steps').addEventListener('input', e => {
+  const input = e.target.closest('[data-bags]');
+  if (!input) return;
+  const word = input.parentElement.querySelector('.bagword');
+  if (word) word.textContent = bagWord(input.value);
 });
 $('sincelist').addEventListener('click', e => {
+  if (onChemListClick(e)) return;
   const b = e.target.closest('[data-del]');
   if (b) deleteOne(b.dataset.del);
 });
+$('sincelist').addEventListener('input', onChemListInput);
 $('logchemopen').addEventListener('click', () => { $('logchem').hidden = !$('logchem').hidden; });
 $('chemname').addEventListener('change', () => { $('chemother').hidden = $('chemname').value !== 'Other'; });
 $('chemadd').addEventListener('click', () => {
@@ -599,11 +693,13 @@ $('shareapp').addEventListener('click', async () => {
   copyShareLink();
 });
 $('hist').addEventListener('click', e => {
+  if (onChemListClick(e)) return;
   const photo = e.target.closest('[data-photo]');
   if (photo) { openPhoto(photo.dataset.photo); return; }
   const b = e.target.closest('[data-del]');
   if (b) deleteOne(b.dataset.del);
 });
+$('hist').addEventListener('input', onChemListInput);
 $('delall').addEventListener('click', deleteAll);
 $('toast').addEventListener('click', e => {
   if (!e.target.closest('.undo') || !undoRun) return;
