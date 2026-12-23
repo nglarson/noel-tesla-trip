@@ -173,6 +173,14 @@
   function colorDist(a, b) {
     return deltaE(rgbToLab(a[0], a[1], a[2]), rgbToLab(b[0], b[1], b[2]));
   }
+  function chromaDist(a, b) {
+    const sa = Math.max(1, a[0] + a[1] + a[2]);
+    const sb = Math.max(1, b[0] + b[1] + b[2]);
+    return Math.hypot(a[0] / sa - b[0] / sb, a[1] / sa - b[1] / sb, a[2] / sa - b[2] / sb);
+  }
+  function shadowOf(color, bg) {
+    return lum(color) + 6 < lum(bg) && chromaDist(color, bg) < 0.16;
+  }
   function inBounds(x, y, w, h) { return x >= 0 && y >= 0 && x < w && y < h; }
   function findStrip(data, w, h) {
     const blobs = components(plasticMask(data, w, h), w, h);
@@ -203,8 +211,8 @@
       if (s > maxS) maxS = s;
     });
     const stripWidth = Math.max(6, maxS - minS);
-    const halfWidth = Math.max(3, Math.round(stripWidth * 0.55));
-    const bgDist = halfWidth + Math.max(8, Math.round(stripWidth * 0.8));
+    const halfWidth = Math.max(3, Math.round(stripWidth * 0.48));
+    const bgDist = halfWidth + Math.max(4, Math.round(stripWidth * 0.35));
     const plasticRef = medianColor(best.comp.pixels.filter((_, i) => i % 7 === 0).map(p => {
       const x = p % w, y = (p - x) / w;
       return pix(data, w, x, y);
@@ -225,8 +233,8 @@
       const mid = strip[Math.floor(strip.length / 2)];
       const color = medianColor(strip.map(p => p.color));
       const plastic = isPlastic(color) && colorDist(color, plasticRef) < 18;
-      const pad = !plastic && colorDist(color, bg) > 14 && lum(color) > 35;
-      return {x: mid.x, y: mid.y, t: t, color: color, plastic: plastic, pad: pad, score: pad ? 3 : plastic ? 2 : 0};
+      const pad = !plastic && !shadowOf(color, bg) && colorDist(color, bg) > 16 && chromaDist(color, bg) > 0.08 && lum(color) > 35;
+      return {x: mid.x, y: mid.y, t: t, color: color, bg: bg, plastic: plastic, pad: pad, score: pad ? 3 : plastic ? 2 : 0};
     }
     function walk(dir) {
       const rows = [];
@@ -265,8 +273,10 @@
         return {rows: rowsLit.length >= 4 ? rowsLit : pad.rows};
       }).filter(pad => {
         const color = medianColor(pad.rows.map(r => r.color));
+        const bg = medianColor(pad.rows.map(r => r.bg));
         const gap = sat(color) < 0.12 && lum(color) > 145;
-        return pad.rows.length <= 56 && !gap;
+        const shadow = shadowOf(color, bg) || colorDist(color, bg) < 16 || chromaDist(color, bg) < 0.08;
+        return pad.rows.length <= 56 && !gap && !shadow;
       });
     }
     const forward = walk(1);
@@ -294,9 +304,28 @@
       const mid = pad.rows[Math.floor(pad.rows.length / 2)];
       return {x: mid.x, y: mid.y, t: mid.t, color: medianColor(pad.rows.map(r => r.color))};
     });
-    const ordered = centers.slice().reverse();
+    let ordered = centers.slice().reverse();
+    function gapsOf(list) {
+      const gaps = [];
+      for (let i = 1; i < list.length; i++) gaps.push(Math.hypot(list[i].x - list[i - 1].x, list[i].y - list[i - 1].y));
+      return gaps;
+    }
+    while (ordered.length > 5) {
+      const gaps = gapsOf(ordered);
+      const sorted = gaps.slice().sort((a, b) => a - b);
+      const median = sorted[Math.floor(sorted.length / 2)] || 1;
+      if (gaps[0] < median * 0.72) ordered = ordered.slice(1);
+      else if (gaps[gaps.length - 1] < median * 0.72) ordered = ordered.slice(0, -1);
+      else break;
+    }
+    if (ordered.length < 5 || ordered.length > 7) return null;
+    const gaps = gapsOf(ordered);
+    const meanGap = gaps.reduce((s, g) => s + g, 0) / gaps.length || 1;
+    const spread = gaps.reduce((s, g) => s + Math.abs(g - meanGap), 0) / gaps.length / meanGap;
+    const reliable = spread < 0.22 && ordered.every(pad => lum(pad.color) > 40);
     return {
       padCount: ordered.length,
+      reliable: reliable,
       pads: ordered,
       ends: {a: {x: ordered[0].x, y: ordered[0].y}, b: {x: ordered[ordered.length - 1].x, y: ordered[ordered.length - 1].y}},
       axis: axis,

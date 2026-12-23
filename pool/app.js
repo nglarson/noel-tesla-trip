@@ -973,9 +973,11 @@ function loadBitmap(bmp) {
   frameCanvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
   const frame = frameCanvas.getContext('2d').getImageData(0, 0, w, h);
   const found = PoolScan.findStrip(frame.data, w, h);
-  if (found) {
+  if (found && found.reliable) {
     scanMarks = found.ends;
     if (PoolScan.STRIPS[String(found.padCount)]) $('striptype').value = String(found.padCount);
+  } else if (found && String(found.padCount) === $('striptype').value) {
+    scanMarks = found.ends;
   }
   $('scanhint').hidden = false;
   drawScan();
