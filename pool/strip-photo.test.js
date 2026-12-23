@@ -59,6 +59,28 @@ async function scan(page, file) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
+  await page.click('#scanopen');
+  assert(await page.locator('#striptype').inputValue() === '5', 'fresh scanner default is not 5-pad');
+  const options = await page.locator('#striptype option').evaluateAll(nodes => nodes.map(n => n.value));
+  assert(options.includes('5') && options.includes('6') && options.includes('7'), 'strip options ' + options.join(','));
+  await page.click('#scandone');
+
+  await page.evaluate(() => {
+    localStorage.setItem('pool_strip', '6');
+    localStorage.removeItem('pool_strip_5pad');
+  });
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.click('#scanopen');
+  assert(await page.locator('#striptype').inputValue() === '5', 'saved 6-pad was not switched to 5-pad');
+  assert(await page.evaluate(() => localStorage.getItem('pool_strip')) === '5', 'migrated pool_strip is not 5');
+  await page.selectOption('#striptype', '6');
+  await page.click('#scandone');
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.click('#scanopen');
+  assert(await page.locator('#striptype').inputValue() === '6', 'later 6-pad choice was not remembered');
+  await page.selectOption('#striptype', '5');
+  await page.click('#scandone');
+
   await scan(page, red);
   await page.click('#save');
   await page.waitForSelector('.stripthumb img');
