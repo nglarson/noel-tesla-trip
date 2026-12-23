@@ -27,7 +27,7 @@ async function visibleText(locator) {
 
   assert(await page.locator('#shockdose').count() === 0, 'standalone shock dose card is still there');
   assert(await page.locator('#shocklog').count() === 0, 'standalone shock log card is still there');
-  assert((await page.locator('header .ver').innerText()) === 'v20', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v21', 'version');
 
   await page.fill('#fc', '2');
   await page.fill('#tc', '2.6');

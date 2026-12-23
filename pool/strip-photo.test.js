@@ -2,6 +2,7 @@
 // node pool/strip-photo.test.js http://127.0.0.1:8765/pool/index.html
 const {chromium} = require('playwright');
 const path = require('path');
+const fs = require('fs');
 
 const base = process.argv[2] || 'http://127.0.0.1:8765/pool/index.html';
 const red = process.argv[3] || '/tmp/strip-red.png';
@@ -58,6 +59,88 @@ async function scan(page, file) {
   await page.goto(base, {waitUntil: 'domcontentloaded'});
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
+
+  await page.click('#scanopen');
+  assert(await page.locator('#striptype').inputValue() === '5', 'fresh scanner default is not 5-pad');
+  const options = await page.locator('#striptype option').evaluateAll(nodes => nodes.map(n => n.value));
+  assert(options.includes('5') && options.includes('6') && options.includes('7'), 'strip options ' + options.join(','));
+  await page.click('#scandone');
+
+  await page.evaluate(() => {
+    localStorage.setItem('pool_strip', '6');
+    localStorage.removeItem('pool_strip_5pad');
+  });
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.click('#scanopen');
+  assert(await page.locator('#striptype').inputValue() === '5', 'saved 6-pad was not switched to 5-pad');
+  assert(await page.evaluate(() => localStorage.getItem('pool_strip')) === '5', 'migrated pool_strip is not 5');
+  await page.selectOption('#striptype', '6');
+  await page.click('#scandone');
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.click('#scanopen');
+  assert(await page.locator('#striptype').inputValue() === '6', 'later 6-pad choice was not remembered');
+  await page.selectOption('#striptype', '5');
+  await page.click('#scandone');
+
+  await page.click('#scanopen');
+  const scanCopy = await page.locator('#scandlg').innerText();
+  assert(/gray or blue/i.test(scanCopy), 'scanner instructions missing gray or blue background');
+  assert(!/white surface/i.test(scanCopy), 'scanner still says white surface');
+  const wood = path.join(__dirname, 'fixtures', 'wood-5pad.png');
+  await page.evaluate(() => localStorage.setItem('pool_strip', '6'));
+  await page.setInputFiles('#scanfile', wood);
+  await page.waitForSelector('#scanuse', {state: 'visible'});
+  assert(await page.locator('#striptype').inputValue() === '5', 'wood photo was not read as 5-pad');
+  const woodReads = await page.locator('#scanreview .padrow input').evaluateAll(nodes => nodes.map(n => Number(n.value)));
+  assert(Math.abs(woodReads[0] - 1) <= 0.6, 'wood free chlorine ' + woodReads[0]);
+  assert(Math.abs(woodReads[1] - 7.8) <= 0.3, 'wood pH ' + woodReads[1]);
+  assert(Math.abs(woodReads[2] - 40) <= 15, 'wood alkalinity ' + woodReads[2]);
+  assert(Math.abs(woodReads[3] - 400) <= 80, 'wood hardness ' + woodReads[3]);
+  assert(Math.abs(woodReads[4] - 150) <= 40, 'wood cyanuric acid ' + woodReads[4]);
+  const savedStrip = await page.evaluate(() => localStorage.getItem('pool_strip'));
+  assert(savedStrip === '6', 'detection overwrote saved strip type: ' + savedStrip);
+  const openCopy = await page.locator('#scandlg').innerText();
+  const dragLines = (openCopy.match(/drag the (two )?dots/gi) || []).length;
+  assert(dragLines === 1, 'scan dialog repeats the drag instruction: ' + dragLines);
+  await page.click('#scandone');
+
+  for (const deg of [15, 45]) {
+    const rotated = await page.evaluate(async (deg) => {
+      const img = new Image();
+      img.src = 'fixtures/wood-5pad.png';
+      await img.decode();
+      const rad = deg * Math.PI / 180;
+      const w = Math.ceil(Math.abs(img.width * Math.cos(rad)) + Math.abs(img.height * Math.sin(rad)));
+      const h = Math.ceil(Math.abs(img.width * Math.sin(rad)) + Math.abs(img.height * Math.cos(rad)));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const wood = ctx.getImageData(16, 16, 1, 1).data;
+      ctx.fillStyle = 'rgb(' + wood[0] + ',' + wood[1] + ',' + wood[2] + ')';
+      ctx.fillRect(0, 0, w, h);
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate(rad);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      return canvas.toDataURL('image/png');
+    }, deg);
+    const rotatedPath = path.join('/tmp', 'wood-rot-' + deg + '.png');
+    fs.writeFileSync(rotatedPath, Buffer.from(rotated.split(',')[1], 'base64'));
+    await page.click('#scanopen');
+    await page.selectOption('#striptype', '5');
+    await page.setInputFiles('#scanfile', rotatedPath);
+    await page.waitForSelector('#scanuse', {state: 'visible'});
+    assert(await page.locator('#striptype').inputValue() === '5', deg + ' degree photo left 5-pad');
+    const reads = await page.locator('#scanreview .padrow input').evaluateAll(nodes => nodes.map(n => Number(n.value)));
+    assert(reads.length === 5, deg + ' degree pad count ' + reads.length);
+    assert(Math.abs(reads[0] - 1) <= 0.6, deg + ' degree free chlorine ' + reads[0]);
+    assert(Math.abs(reads[1] - 7.8) <= 0.3, deg + ' degree pH ' + reads[1]);
+    assert(Math.abs(reads[2] - 40) <= 15, deg + ' degree alkalinity ' + reads[2]);
+    assert(Math.abs(reads[3] - 400) <= 80, deg + ' degree hardness ' + reads[3]);
+    assert(Math.abs(reads[4] - 150) <= 40, deg + ' degree cyanuric acid ' + reads[4]);
+    await page.click('#scandone');
+  }
 
   await scan(page, red);
   await page.click('#save');

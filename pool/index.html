@@ -17,7 +17,7 @@
 <header>
   <div>
     <h1>Pool Care</h1>
-    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v20</span></div>
+    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v21</span></div>
   </div>
   <button type="button" id="shareapp">Share this app</button>
 </header>
@@ -145,21 +145,21 @@
 <dialog id="scandlg">
   <form id="scanform">
     <b>Scan test strip</b>
-    <p class="muted">Good daylight, no shade or glare. Lay the strip on a white surface and photograph it within the time on the bottle, about 15 seconds.</p>
+    <p class="muted">Good daylight, no shade or glare. Lay the strip on a solid-color background such as gray or blue. Avoid black or white backgrounds. Photograph it within the time on the bottle, about 15 seconds.</p>
     <label for="striptype">Strip type</label>
     <select id="striptype">
+      <option value="5" selected>5-pad (FC, pH, alkalinity, hardness, CYA)</option>
       <option value="6">6-pad HTH (FC, pH, alkalinity, hardness, CYA, total chlorine)</option>
-      <option value="5">5-pad (FC, pH, alkalinity, hardness, CYA)</option>
       <option value="7">7-pad (hardness, total chlorine, FC, bromine, alkalinity, CYA, pH)</option>
     </select>
-    <p class="muted">Pad order is counted from the handle end toward the dipped tip. Bottle-chart calibration is not built yet; these colors are a starting HTH chart.</p>
+    <p class="muted">The scanner looks for the strip and counts the pads. Colors follow the HTH chart.</p>
     <video id="scanvideo" playsinline autoplay muted hidden></video>
     <div id="scanguide" class="guide" hidden>Fit the strip in the frame</div>
     <button type="button" id="scancam">Use camera</button>
     <button type="button" id="snap" hidden>Take photo</button>
     <button type="button" class="ghost" id="scanpick">Choose a photo</button>
     <input id="scanfile" type="file" accept="image/*" capture="environment" hidden>
-    <p class="muted" id="scanhint">Drag the two dots to the ends of the colored pads, handle end first.</p>
+    <p class="muted" id="scanhint">Drag the two dots to the end pads if the marks are off.</p>
     <canvas id="scancanvas" hidden></canvas>
     <div id="scanreview" hidden></div>
     <button type="button" id="scanuse" hidden>Use these readings</button>

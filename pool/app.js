@@ -804,11 +804,19 @@ let fromScan = false;
 let pendingStrip = null;
 let scanStream = null, scanMarks = null, scanView = null;
 const STRIP_KEY = 'pool_strip';
-function stripType() { return PoolScan.STRIPS[$('striptype').value] || PoolScan.STRIPS['6']; }
+const STRIP_DEFAULT = '5';
+const STRIP_MIGRATED = 'pool_strip_5pad';
+function stripType() { return PoolScan.STRIPS[$('striptype').value] || PoolScan.STRIPS[STRIP_DEFAULT]; }
 function rememberStrip() { localStorage.setItem(STRIP_KEY, $('striptype').value); }
 function loadStrip() {
-  const id = localStorage.getItem(STRIP_KEY);
+  let id = localStorage.getItem(STRIP_KEY);
+  if (!localStorage.getItem(STRIP_MIGRATED)) {
+    if (!id || id === '6') id = STRIP_DEFAULT;
+    if (id && PoolScan.STRIPS[id]) localStorage.setItem(STRIP_KEY, id);
+    localStorage.setItem(STRIP_MIGRATED, '1');
+  }
   if (id && PoolScan.STRIPS[id]) $('striptype').value = id;
+  else $('striptype').value = STRIP_DEFAULT;
 }
 function stopCam() {
   if (scanStream) scanStream.getTracks().forEach(t => t.stop());
@@ -857,6 +865,7 @@ function showReview(hits) {
 function readCanvasImage() {
   const canvas = $('scancanvas');
   const ctx = canvas.getContext('2d');
+  if (scanView && scanView.image) ctx.drawImage(scanView.image, 0, 0, canvas.width, canvas.height);
   const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const hits = PoolScan.scanStrip(frame.data, canvas.width, canvas.height, scanMarks, stripType());
   showReview(hits);
@@ -960,6 +969,16 @@ function loadBitmap(bmp) {
   canvas.hidden = false;
   scanView = {image: bmp};
   scanMarks = defaultEnds(w, h);
+  const frameCanvas = $('scancanvas');
+  frameCanvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  const frame = frameCanvas.getContext('2d').getImageData(0, 0, w, h);
+  const found = PoolScan.findStrip(frame.data, w, h);
+  if (found && found.reliable) {
+    scanMarks = found.ends;
+    if (PoolScan.STRIPS[String(found.padCount)]) $('striptype').value = String(found.padCount);
+  } else if (found && String(found.padCount) === $('striptype').value) {
+    scanMarks = found.ends;
+  }
   $('scanhint').hidden = false;
   drawScan();
   readCanvasImage();
