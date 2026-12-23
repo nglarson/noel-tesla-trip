@@ -533,6 +533,48 @@
     };
   }
 
+  function wholeBagsToAdd(bags) {
+    const n = Math.round((+bags || 0) * 10) / 10;
+    if (!(n > 0)) return 0;
+    if (Math.abs(n - Math.round(n)) < 0.05) return Math.round(n);
+    return Math.ceil(n - 1e-9);
+  }
+
+  // Bagged shock cannot be saved once opened, so the amount to add is the next whole bag.
+  // Keep the calculated bag, pound, cup, and ounce values for the chemistry details.
+  function applyWholeBags(dose) {
+    if (!dose || !(dose.bags > 0)) return dose;
+    const calculatedBags = dose.bags;
+    const applyBags = wholeBagsToAdd(calculatedBags);
+    const applied = bagAmount(applyBags);
+    return Object.assign({}, applied, {
+      calculatedBags: calculatedBags,
+      calculatedPounds: dose.pounds,
+      calculatedOunces: dose.ounces,
+      calculatedCups: dose.cups,
+      calculatedAmountMain: dose.amountMain,
+      calculatedAmountAlso: dose.amountAlso || '',
+      calculatedGray: dose.gray || '',
+      partialBag: Math.abs(calculatedBags - applyBags) > 0.05
+    });
+  }
+
+  function bagCountText(n) {
+    const num = Math.round(n * 10) / 10;
+    const shown = Math.abs(num - Math.round(num)) < 0.05 ? String(Math.round(num)) : String(num);
+    return shown + (Math.abs(num - 1) < 0.05 ? ' bag' : ' bags');
+  }
+
+  function bagApplyNote(dose) {
+    if (!dose || !(dose.bags > 0)) return '';
+    const calculated = dose.calculatedBags != null ? dose.calculatedBags : dose.bags;
+    const apply = dose.bags;
+    if (Math.abs(calculated - apply) < 0.05) {
+      return 'Use the whole bag once it is opened. Do not save an opened bag.';
+    }
+    return 'The calculated dose is ' + bagCountText(calculated) + '. Round up to ' + bagCountText(apply) + ', because an opened bag cannot be saved. Use every bag you open.';
+  }
+
   function doseAmount(product, ppm, volume) {
     if (!(ppm > 0)) {
       return {amountMain: 'None', amountAlso: '', gray: 'No shock to add.', floz: 0, pounds: 0, ounces: 0, cups: 0, bags: 0};
@@ -587,6 +629,7 @@
         dosePpm = labelPpm;
       }
     }
+    if (product.bags) dose = applyWholeBags(dose);
     return Object.assign(base, {
       fc: fcNow, cc: cc, fcNearZero: fcNearZero, fcAssumed: base.fcMissing, raiseTarget: raiseTarget, breakpoint: breakpoint,
       ppm: ppm, reasons: reasons, needed: needed, dose: dose, dosePpm: dosePpm, doseIsLabel: doseIsLabel,
@@ -619,7 +662,7 @@
           : 'Add it in the evening. Pour it slowly around the pool with the pump running. Do not mix it with other products.'),
       pumpBefore: 'Run the pump at a minimum 30 minutes before the first chemical, 1–2 hours is ideal.',
       pumpWhile: 'Keep pump running.',
-      note: direct ? 'Use the whole bag once it is opened. Do not save an opened bag.' : '',
+      note: shock.product && shock.product.bags ? bagApplyNote(d) : '',
       swimMax: shock.product.swimMax || 4,
       warn: '',
       waitKind: 'normal'
@@ -701,6 +744,7 @@
   return {
     build: build, roundQuarter: roundQuarter, fcAim: fcAim, statuses: statuses, chlorineSpec: chlorineSpec, BASE: BASE,
     shockAdvice: shockAdvice, shockEffect: shockEffect, ppmText: ppmText, ppmRound: ppmRound,
+    wholeBagsToAdd: wholeBagsToAdd,
     shock: {
       AVCL_OZ: AVCL_OZ, LB_PER_GAL: LB_PER_GAL, CH_PER_FC: CH_PER_FC, CYA_PER_FC: CYA_PER_FC,
       SHOCK_FC_FRACTION: SHOCK_FC_FRACTION, SHOCK_FC_MIN: SHOCK_FC_MIN, CC_SHOCK_MIN: CC_SHOCK_MIN,
