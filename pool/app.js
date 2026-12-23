@@ -975,10 +975,7 @@ function loadBitmap(bmp) {
   const found = PoolScan.findStrip(frame.data, w, h);
   if (found) {
     scanMarks = found.ends;
-    if (PoolScan.STRIPS[String(found.padCount)]) {
-      $('striptype').value = String(found.padCount);
-      rememberStrip();
-    }
+    if (PoolScan.STRIPS[String(found.padCount)]) $('striptype').value = String(found.padCount);
   }
   $('scanhint').hidden = false;
   drawScan();

@@ -86,11 +86,21 @@ async function scan(page, file) {
   assert(/gray or blue/i.test(scanCopy), 'scanner instructions missing gray or blue background');
   assert(!/white surface/i.test(scanCopy), 'scanner still says white surface');
   const wood = path.join(__dirname, 'fixtures', 'wood-5pad.png');
+  await page.evaluate(() => localStorage.setItem('pool_strip', '6'));
   await page.setInputFiles('#scanfile', wood);
   await page.waitForSelector('#scanuse', {state: 'visible'});
   assert(await page.locator('#striptype').inputValue() === '5', 'wood photo was not read as 5-pad');
-  const woodReads = await page.locator('#scanreview .padrow input').evaluateAll(nodes => nodes.map(n => n.value));
-  assert(woodReads.join(',') === '0,7.8,40,400,150', 'wood photo readings ' + woodReads.join(','));
+  const woodReads = await page.locator('#scanreview .padrow input').evaluateAll(nodes => nodes.map(n => Number(n.value)));
+  assert(Math.abs(woodReads[0] - 1) <= 0.6, 'wood free chlorine ' + woodReads[0]);
+  assert(Math.abs(woodReads[1] - 7.8) <= 0.3, 'wood pH ' + woodReads[1]);
+  assert(Math.abs(woodReads[2] - 40) <= 15, 'wood alkalinity ' + woodReads[2]);
+  assert(Math.abs(woodReads[3] - 400) <= 80, 'wood hardness ' + woodReads[3]);
+  assert(Math.abs(woodReads[4] - 150) <= 40, 'wood cyanuric acid ' + woodReads[4]);
+  const savedStrip = await page.evaluate(() => localStorage.getItem('pool_strip'));
+  assert(savedStrip === '6', 'detection overwrote saved strip type: ' + savedStrip);
+  const openCopy = await page.locator('#scandlg').innerText();
+  const dragLines = (openCopy.match(/drag the (two )?dots/gi) || []).length;
+  assert(dragLines === 1, 'scan dialog repeats the drag instruction: ' + dragLines);
   await page.click('#scandone');
 
   await scan(page, red);

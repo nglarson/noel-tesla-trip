@@ -174,152 +174,127 @@
     return deltaE(rgbToLab(a[0], a[1], a[2]), rgbToLab(b[0], b[1], b[2]));
   }
   function inBounds(x, y, w, h) { return x >= 0 && y >= 0 && x < w && y < h; }
-  function isWood(c) {
-    return c[0] > c[1] + 12 && c[1] + 4 >= c[2] && c[0] - c[2] > 28 && sat(c) > 0.18;
-  }
   function findStrip(data, w, h) {
     const blobs = components(plasticMask(data, w, h), w, h);
     let best = null;
     blobs.forEach(comp => {
-      const bw = comp.maxx - comp.minx + 1, bh = comp.maxy - comp.miny + 1;
-      const long = Math.max(bw, bh), short = Math.max(1, Math.min(bw, bh));
+      const dir = axisOf(comp, w);
+      let minT = Infinity, maxT = -Infinity, minS = Infinity, maxS = -Infinity;
+      comp.pixels.forEach(p => {
+        const x = p % w, y = (p - x) / w;
+        const t = (x - comp.cx) * dir.x + (y - comp.cy) * dir.y;
+        const s = (x - comp.cx) * -dir.y + (y - comp.cy) * dir.x;
+        if (t < minT) minT = t; if (t > maxT) maxT = t;
+        if (s < minS) minS = s; if (s > maxS) maxS = s;
+      });
+      const long = maxT - minT, short = Math.max(1, maxS - minS);
       if (long < 40 || long / short < 2.2) return;
       const score = comp.n * (long / short);
       if (!best || score > best.score) best = {comp: comp, score: score};
     });
     if (!best) return null;
-    const bw = best.comp.maxx - best.comp.minx + 1, bh = best.comp.maxy - best.comp.miny + 1;
-    let axis = bh >= bw ? {x: 0, y: 1} : {x: 1, y: 0};
-    const xs = best.comp.pixels.map(p => p % w);
-    const ys = best.comp.pixels.map(p => (p - (p % w)) / w);
-    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
-    const origin = {x: xs[Math.floor(xs.length / 2)], y: ys[Math.floor(ys.length / 2)]};
-    if (bh >= bw) {
-      let bestX = origin.x, bestScore = -1;
-      for (let x = best.comp.minx; x <= best.comp.maxx; x++) {
-        let score = 0;
-        for (let y = Math.max(0, best.comp.miny - 280); y <= best.comp.maxy; y++) {
-          if (!inBounds(x, y, w, h)) continue;
-          const color = pix(data, w, x, y);
-          if (isPlastic(color)) score += 2;
-          else if (!isWood(color) && lum(color) > 40) score += 1;
-        }
-        if (score > bestScore) { bestScore = score; bestX = x; }
+    let axis = axisOf(best.comp, w);
+    const origin = {x: best.comp.cx, y: best.comp.cy};
+    let minS = Infinity, maxS = -Infinity;
+    best.comp.pixels.forEach(p => {
+      const x = p % w, y = (p - x) / w;
+      const s = (x - origin.x) * -axis.y + (y - origin.y) * axis.x;
+      if (s < minS) minS = s;
+      if (s > maxS) maxS = s;
+    });
+    const stripWidth = Math.max(6, maxS - minS);
+    const halfWidth = Math.max(3, Math.round(stripWidth * 0.55));
+    const bgDist = halfWidth + Math.max(8, Math.round(stripWidth * 0.8));
+    const plasticRef = medianColor(best.comp.pixels.filter((_, i) => i % 7 === 0).map(p => {
+      const x = p % w, y = (p - x) / w;
+      return pix(data, w, x, y);
+    }));
+    function rowAt(t) {
+      const base = at(origin, axis, t);
+      if (!inBounds(Math.round(base.x), Math.round(base.y), w, h)) return null;
+      const nx = -axis.y, ny = axis.x;
+      const bg = backgroundBeside(data, w, h, base, axis, 0, bgDist);
+      const strip = [];
+      for (let s = -halfWidth; s <= halfWidth; s++) {
+        const x = Math.round(base.x + nx * s), y = Math.round(base.y + ny * s);
+        if (!inBounds(x, y, w, h)) continue;
+        const color = pix(data, w, x, y);
+        if (colorDist(color, bg) > 12) strip.push({x: x, y: y, color: color});
       }
-      origin.x = bestX;
+      if (strip.length < 3) return null;
+      const mid = strip[Math.floor(strip.length / 2)];
+      const color = medianColor(strip.map(p => p.color));
+      const plastic = isPlastic(color) && colorDist(color, plasticRef) < 18;
+      const pad = !plastic && colorDist(color, bg) > 14 && lum(color) > 35;
+      return {x: mid.x, y: mid.y, t: t, color: color, plastic: plastic, pad: pad, score: pad ? 3 : plastic ? 2 : 0};
     }
-    const shortSide = Math.min(best.comp.maxx - best.comp.minx + 1, best.comp.maxy - best.comp.miny + 1);
-    const halfWidth = Math.max(2, Math.round(shortSide * 0.28));
-    const bgDist = halfWidth + Math.max(10, Math.round(shortSide * 0.85));
     function walk(dir) {
       const rows = [];
       let miss = 0;
-      const nx = -axis.y, ny = axis.x;
       for (let step = 1; step <= Math.max(w, h); step++) {
-        const t = dir * step;
-        const base = at(origin, axis, t);
-        if (!inBounds(Math.round(base.x), Math.round(base.y), w, h)) break;
-        const color = sampleStripColor(data, w, h, origin, axis, t, halfWidth);
-        const bg = backgroundBeside(data, w, h, origin, axis, t, bgDist);
-        const onStrip = colorDist(color, bg) > 12 && !isWood(color);
-        const plastic = onStrip && isPlastic(color);
-        const padLike = onStrip && !plastic;
-        if (!plastic && !padLike) {
+        const row = rowAt(dir * step);
+        if (!row || row.score === 0) {
           miss++;
-          if (miss > 16) break;
+          if (miss > 14) break;
           continue;
         }
         miss = 0;
-        rows.push({x: base.x, y: base.y, t: t, color: color, plastic: plastic, padLike: padLike});
+        rows.push(row);
       }
       return rows;
     }
-    const forward = walk(1);
-    const backward = walk(-1);
     function padsFrom(rows) {
       const pads = [];
       let run = null;
       rows.forEach(row => {
-        if (row.padLike) {
+        if (row.pad) {
           if (!run) run = {rows: [row]};
           else run.rows.push(row);
         } else if (run) {
-          if (run.rows.length >= 5) pads.push(run);
+          if (run.rows.length >= 4) pads.push(run);
           run = null;
         }
       });
-      if (run && run.rows.length >= 5) pads.push(run);
-      return pads;
+      if (run && run.rows.length >= 4) pads.push(run);
+      return pads.map(pad => {
+        const medLum = lum(medianColor(pad.rows.map(r => r.color)));
+        if (medLum < 130) return pad;
+        const ranked = pad.rows.slice().sort((p, q) => lum(q.color) - lum(p.color));
+        const lit = lum(ranked[Math.min(ranked.length - 1, Math.floor(ranked.length * 0.35))].color);
+        const rowsLit = pad.rows.filter(r => lum(r.color) >= lit - 18);
+        return {rows: rowsLit.length >= 4 ? rowsLit : pad.rows};
+      }).filter(pad => {
+        const color = medianColor(pad.rows.map(r => r.color));
+        const gap = sat(color) < 0.12 && lum(color) > 145;
+        return pad.rows.length <= 56 && !gap;
+      });
     }
-    function paleTip(rows, pads) {
-      if (!pads.length) return null;
-      const lastT = pads[pads.length - 1].rows[pads[pads.length - 1].rows.length - 1].t;
-      const extra = [];
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        if ((lastT >= 0 && row.t <= lastT) || (lastT < 0 && row.t >= lastT)) continue;
-        const pale = row.plastic || (sat(row.color) < 0.16 && lum(row.color) > 185);
-        if (pale && !isWood(row.color)) extra.push(row);
-        else if (extra.length) break;
-        if (extra.length >= 28) break;
-      }
-      const bright = extra.filter(row => lum(row.color) > 185 && sat(row.color) < 0.18);
-      if (bright.length >= 6 && bright.length <= 28) return {rows: bright};
-      return null;
-    }
+    const forward = walk(1);
+    const backward = walk(-1);
     const sideA = padsFrom(forward);
     const sideB = padsFrom(backward);
-    let rows = sideA.length >= sideB.length ? forward : backward;
     let pads = sideA.length >= sideB.length ? sideA : sideB;
-    pads = pads.filter(pad => {
-      const color = medianColor(pad.rows.map(r => r.color));
-      const shadow = sat(color) < 0.14 && lum(color) < 160;
-      return pad.rows.length >= 5 && pad.rows.length <= 48 && !shadow;
-    });
-    if (pads.length === 4) {
-      const tip = paleTip(rows, pads);
-      if (tip) pads = pads.concat([tip]);
-    }
-    if (pads.length >= 5) {
+    if (pads.length > 7) {
       const centers = pads.map(pad => pad.rows[Math.floor(pad.rows.length / 2)].t);
-      let best = null;
-      for (let n = 5; n <= Math.min(7, pads.length); n++) {
+      let pick = null;
+      for (let n = 5; n <= 7; n++) {
         for (let i = 0; i + n <= pads.length; i++) {
           const slice = centers.slice(i, i + n);
           const gaps = [];
           for (let k = 1; k < slice.length; k++) gaps.push(Math.abs(slice[k] - slice[k - 1]));
           const mean = gaps.reduce((s, g) => s + g, 0) / gaps.length || 1;
-          const spread = gaps.reduce((s, g) => s + Math.abs(g - mean), 0) / gaps.length;
-          const score = spread / mean;
-          if (!best || score < best.score) best = {i: i, n: n, score: score};
+          const spread = gaps.reduce((s, g) => s + Math.abs(g - mean), 0) / gaps.length / mean;
+          if (!pick || spread < pick.spread) pick = {i: i, n: n, spread: spread};
         }
       }
-      if (best) pads = pads.slice(best.i, best.i + best.n);
+      if (pick) pads = pads.slice(pick.i, pick.i + pick.n);
     }
     if (pads.length < 5 || pads.length > 7) return null;
     const centers = pads.map(pad => {
       const mid = pad.rows[Math.floor(pad.rows.length / 2)];
-      const core = pad.rows.slice(Math.floor(pad.rows.length * 0.2), Math.ceil(pad.rows.length * 0.8));
-      const color = medianColor((core.length ? core : pad.rows).map(r => r.color));
-      return {x: mid.x, y: mid.y, t: mid.t, color: color};
+      return {x: mid.x, y: mid.y, t: mid.t, color: medianColor(pad.rows.map(r => r.color))};
     });
-    let ordered = centers.slice().reverse();
-    if (ordered.length > 1 && lum(ordered[0].color) < 160) {
-      const tip = ordered[0], next = ordered[1];
-      const dir = next.t >= tip.t ? 1 : -1;
-      const pale = [];
-      for (let step = 1; step <= 40; step++) {
-        const t = tip.t + dir * step;
-        if ((dir > 0 && t >= next.t) || (dir < 0 && t <= next.t)) break;
-        const color = sampleStripColor(data, w, h, origin, axis, t, Math.max(2, halfWidth - 2));
-        if (lum(color) > 190 && sat(color) < 0.2) pale.push({x: at(origin, axis, t).x, y: at(origin, axis, t).y, t: t, color: color});
-        else if (pale.length) break;
-      }
-      if (pale.length >= 6) {
-        ordered[0] = pale[Math.floor(pale.length / 2)];
-        ordered[0].color = medianColor(pale.map(p => p.color));
-      }
-    }
+    const ordered = centers.slice().reverse();
     return {
       padCount: ordered.length,
       pads: ordered,
@@ -367,19 +342,17 @@
   }
 
   function scanStrip(data, w, h, ends, strip) {
-    const found = findStrip(data, w, h);
-    const useFound = found && strip && found.padCount === strip.pads.length;
     const pads = strip.pads;
     const n = pads.length;
-    const marks = useFound ? found.ends : ends;
+    const marks = ends;
     const dx = marks.b.x - marks.a.x, dy = marks.b.y - marks.a.y;
     const len = Math.hypot(dx, dy) || 1;
-    const radius = Math.max(2, Math.round(len / Math.max(n - 1, 1) * 0.18));
-    const white = plasticReference(data, w, h, marks, useFound ? found : null);
-    const cast = sat(white) > 0.08 || Math.min(white[0], white[1], white[2]) < 200;
+    const radius = Math.max(2, Math.round(len / Math.max(n - 1, 1) * 0.16));
+    const white = plasticReference(data, w, h, marks, null);
+    const cast = sat(white) > 0.12;
     return pads.map((pad, i) => {
-      const p = useFound ? found.pads[i] : along(marks.a, marks.b, n === 1 ? 0.5 : i / (n - 1));
-      const raw = useFound && p.color ? p.color : samplePad(data, w, h, p.x, p.y, Math.max(2, Math.round(radius * 0.55)));
+      const p = along(marks.a, marks.b, n === 1 ? 0.5 : i / (n - 1));
+      const raw = samplePad(data, w, h, p.x, p.y, radius, white);
       const rgb = cast ? correctColor(raw, white) : raw;
       const hit = matchChart(rgb, pad.chart);
       return {
@@ -390,19 +363,26 @@
       };
     });
   }
-  function samplePad(data, w, h, x, y, radius) {
+  function samplePad(data, w, h, x, y, radius, white) {
     const colors = [];
     const x0 = Math.round(x), y0 = Math.round(y);
+    const center = sample(data, w, h, x, y, 1);
     for (let dy = -radius; dy <= radius; dy++) {
       for (let dx = -radius; dx <= radius; dx++) {
         const xx = x0 + dx, yy = y0 + dy;
         if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
         const c = pix(data, w, xx, yy);
-        if (isWood(c)) continue;
+        if (white && isPlastic(c) && colorDist(c, white) < 12) continue;
         colors.push(c);
       }
     }
-    return colors.length ? medianColor(colors) : sample(data, w, h, x, y, radius);
+    if (!colors.length) return center;
+    const mid = medianColor(colors);
+    const kept = colors.filter(c => lum(c) + 22 >= lum(mid));
+    const body = kept.length ? kept : colors;
+    const pale = body.filter(c => lum(c) >= 188 && sat(c) >= 0.06 && sat(c) <= 0.2);
+    if (pale.length >= Math.max(4, body.length * 0.2)) return medianColor(pale);
+    return medianColor(body);
   }
   function chartColor(stripId, field, value) {
     const pad = STRIPS[stripId].pads.find(p => p.field === field);
