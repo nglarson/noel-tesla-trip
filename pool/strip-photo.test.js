@@ -81,6 +81,18 @@ async function scan(page, file) {
   await page.selectOption('#striptype', '5');
   await page.click('#scandone');
 
+  await page.click('#scanopen');
+  const scanCopy = await page.locator('#scandlg').innerText();
+  assert(/gray or blue/i.test(scanCopy), 'scanner instructions missing gray or blue background');
+  assert(!/white surface/i.test(scanCopy), 'scanner still says white surface');
+  const wood = path.join(__dirname, 'fixtures', 'wood-5pad.png');
+  await page.setInputFiles('#scanfile', wood);
+  await page.waitForSelector('#scanuse', {state: 'visible'});
+  assert(await page.locator('#striptype').inputValue() === '5', 'wood photo was not read as 5-pad');
+  const woodReads = await page.locator('#scanreview .padrow input').evaluateAll(nodes => nodes.map(n => n.value));
+  assert(woodReads.join(',') === '0,7.8,40,400,150', 'wood photo readings ' + woodReads.join(','));
+  await page.click('#scandone');
+
   await scan(page, red);
   await page.click('#save');
   await page.waitForSelector('.stripthumb img');

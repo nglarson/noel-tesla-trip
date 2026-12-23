@@ -865,6 +865,7 @@ function showReview(hits) {
 function readCanvasImage() {
   const canvas = $('scancanvas');
   const ctx = canvas.getContext('2d');
+  if (scanView && scanView.image) ctx.drawImage(scanView.image, 0, 0, canvas.width, canvas.height);
   const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const hits = PoolScan.scanStrip(frame.data, canvas.width, canvas.height, scanMarks, stripType());
   showReview(hits);
@@ -968,6 +969,17 @@ function loadBitmap(bmp) {
   canvas.hidden = false;
   scanView = {image: bmp};
   scanMarks = defaultEnds(w, h);
+  const frameCanvas = $('scancanvas');
+  frameCanvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  const frame = frameCanvas.getContext('2d').getImageData(0, 0, w, h);
+  const found = PoolScan.findStrip(frame.data, w, h);
+  if (found) {
+    scanMarks = found.ends;
+    if (PoolScan.STRIPS[String(found.padCount)]) {
+      $('striptype').value = String(found.padCount);
+      rememberStrip();
+    }
+  }
   $('scanhint').hidden = false;
   drawScan();
   readCanvasImage();
