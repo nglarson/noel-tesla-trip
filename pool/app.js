@@ -140,16 +140,6 @@ function joinPhrases(parts) {
   if (parts.length === 2) return parts[0] + ', and ' + parts[1];
   return parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1];
 }
-function ordinal(n) {
-  const v = n % 100;
-  if (v >= 11 && v <= 13) return n + 'th';
-  switch (n % 10) {
-    case 1: return n + 'st';
-    case 2: return n + 'nd';
-    case 3: return n + 'rd';
-    default: return n + 'th';
-  }
-}
 function lbsAmt(lb) {
   const r = Math.round(lb * 10) / 10;
   const num = Math.abs(r - Math.round(r)) < 0.05 ? String(Math.round(r)) : r.toFixed(1);
@@ -177,11 +167,14 @@ function bagsAmt(n) {
   const shown = Math.abs(num - Math.round(num)) < 0.05 ? String(Math.round(num)) : String(num);
   return shown + (Math.abs(num - 1) < 0.05 ? ' bag' : ' bags');
 }
+function bagAmountText(bags, pounds, cups, ounces) {
+  return bagsAmt(bags) + ' (' + lbsAmt(pounds) + ' / approx. ' + levelCupsText(cups) + ' / ' + ozAmt(ounces) + ')';
+}
 function shockAmountText(advice) {
   const dose = advice.dose || {};
   const product = advice.product || {};
   if (product.bags && dose.bags) {
-    return bagsAmt(dose.bags) + ' (' + lbsAmt(dose.pounds) + ' / approx. ' + levelCupsText(dose.cups) + ' / ' + ozAmt(dose.ounces) + ')';
+    return bagAmountText(dose.bags, dose.pounds, dose.cups, dose.ounces);
   }
   if (product.liquid) {
     let s = dose.amountMain || '';
@@ -194,13 +187,19 @@ function shockAmountText(advice) {
   }
   return doseLabel(dose);
 }
-function bagOpenNote(bags) {
-  const n = Math.round(bags * 10) / 10;
-  if (!(n > 0)) return '';
-  const whole = Math.abs(n - Math.round(n)) < 0.05;
-  if (whole) return 'Use the whole bag once it is opened. Do not save an opened bag.';
-  const next = Math.ceil(n - 1e-9);
-  return 'Because you cannot safely save a partially opened bag of shock, we recommend adding the full ' + ordinal(next) + ' bag once opened.';
+function calculatedShockAmountText(advice) {
+  const dose = advice.dose || {};
+  if (!(dose.calculatedBags > 0)) return '';
+  return bagAmountText(dose.calculatedBags, dose.calculatedPounds, dose.calculatedCups, dose.calculatedOunces);
+}
+function bagOpenNote(advice) {
+  const dose = (advice && advice.dose) || {};
+  if (!(dose.bags > 0)) return '';
+  const calculated = dose.calculatedBags != null ? dose.calculatedBags : dose.bags;
+  if (Math.abs(calculated - dose.bags) < 0.05) {
+    return 'Use the whole bag once it is opened. Do not save an opened bag.';
+  }
+  return 'The calculated dose is ' + bagsAmt(calculated) + '. Round up to ' + bagsAmt(dose.bags) + ', because an opened bag cannot be saved. Use every bag you open.';
 }
 function shockHasDose(advice) {
   return !!(advice && advice.dose && advice.dose.amountMain && advice.dose.amountMain !== 'None' && (advice.doseIsLabel || advice.ppm > 0 || advice.needed));
@@ -247,7 +246,7 @@ function shockNeedHtml(advice) {
   bits.push('<li><b>Product:</b> ' + productSelectHtml() + '</li>');
   bits.push('<li><b>Amount:</b> <span class="shockamt">' + esc(shockAmountText(advice)) + '</span></li>');
   if (advice.product && advice.product.bags && advice.dose && advice.dose.bags) {
-    bits.push('<li><b>Note:</b> ' + esc(bagOpenNote(advice.dose.bags)) + '</li>');
+    bits.push('<li><b>Note:</b> ' + esc(bagOpenNote(advice)) + '</li>');
   }
   bits.push('</ul></section>');
   return bits.join('');
@@ -321,6 +320,8 @@ function shockMathHtml(advice) {
     if (!advice.doseIsLabel && advice.ppm > 0) bits.push('<p>' + esc(raiseExplain(advice)) + '</p>');
     if (advice.doseIsLabel) bits.push('<p>This is the bag\'s weekly dose: 1 lb (1 bag) per 13,500 gallons, about ' + esc(PoolCalc.ppmText(advice.dosePpm)) + ' ppm free chlorine.</p>');
     else if (advice.labelDose) bits.push('<p>The bag\'s weekly dose for this pool is ' + esc(advice.labelDose.amountMain) + ' (' + esc(advice.labelDose.amountAlso) + '). That is 1 lb per 13,500 gallons, about ' + esc(PoolCalc.ppmText(advice.labelPpm)) + ' ppm.</p>');
+    const calculated = calculatedShockAmountText(advice);
+    if (calculated) bits.push('<p>Calculated dose: ' + esc(calculated) + '.</p>');
     bits.push(sideEffect(advice.product, advice.dosePpm != null ? advice.dosePpm : advice.ppm, advice));
   }
   if (advice.half) bits.push('<p>The half-dose checkbox does not change this shock estimate.</p>');

@@ -27,7 +27,7 @@ async function visibleText(locator) {
 
   assert(await page.locator('#shockdose').count() === 0, 'standalone shock dose card is still there');
   assert(await page.locator('#shocklog').count() === 0, 'standalone shock log card is still there');
-  assert((await page.locator('header .ver').innerText()) === 'v19', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v20', 'version');
 
   await page.fill('#fc', '2');
   await page.fill('#tc', '2.6');
@@ -66,12 +66,16 @@ async function visibleText(locator) {
   assert(math.includes('Target shock FC'), 'target missing from math details');
   assert(math.includes('40% of CYA'), 'CYA formula missing from math details');
   const amount = await shock.locator('.shockamt').innerText();
-  assert(/bags \(/.test(amount) && /lbs|lb/.test(amount) && /level cup/.test(amount) && /oz/.test(amount), 'bag amount line ' + amount);
+  assert(/^\d+ bags? \(/.test(amount) && /lbs|lb/.test(amount) && /level cup/.test(amount) && /oz/.test(amount), 'bag amount line ' + amount);
+  assert(!/\d+\.\d+ bags?/.test(amount), 'fractional bags still on the amount line ' + amount);
   const bagsNow = Number(await shock.locator('[data-bags]').inputValue());
-  if (Math.abs(bagsNow - Math.round(bagsNow)) > 0.05) {
-    const nth = Math.ceil(bagsNow - 1e-9);
-    const ord = nth + (nth % 10 === 1 && nth % 100 !== 11 ? 'st' : nth % 10 === 2 && nth % 100 !== 12 ? 'nd' : nth % 10 === 3 && nth % 100 !== 13 ? 'rd' : 'th');
-    assert(shockText.includes('full ' + ord + ' bag once opened'), 'fractional bag note missing for ' + bagsNow);
+  assert(Number.isInteger(bagsNow) && bagsNow >= 1, 'bag stepper is not a whole number: ' + bagsNow);
+  assert(amount.startsWith(bagsNow + (bagsNow === 1 ? ' bag' : ' bags')), 'amount and stepper disagree: ' + amount + ' / ' + bagsNow);
+  assert(math.includes('Calculated dose:'), 'calculated dose missing from math details');
+  if (math.includes('Calculated dose:') && /Calculated dose: \d+\.\d+ bags?/.test(math)) {
+    const calcBags = math.match(/Calculated dose: (\d+(?:\.\d+)?) bags?/)[1];
+    assert(shockText.includes('The calculated dose is ' + calcBags + ' bags. Round up to ' + bagsNow + ' bags, because an opened bag cannot be saved. Use every bag you open.'), 'round-up note missing for ' + calcBags);
+    assert(!shockText.includes(calcBags + ' bags ('), 'fractional calculated dose leaked onto the main shock step');
   } else {
     assert(shockText.includes('Use the whole bag once it is opened. Do not save an opened bag.'), 'whole bag note missing');
   }
@@ -88,6 +92,7 @@ async function visibleText(locator) {
   const liqText = await visibleText(liqShock);
   assert(liqText.includes('Pour slowly around the pool.'), 'liquid how-to missing');
   assert(!liqText.includes('Broadcast'), 'broadcast stayed on liquid shock');
+  assert(!liqText.includes('Round up to'), 'liquid shock picked up the bag round-up note');
   assert(await liqShock.locator('[data-amt]').count() === 1, 'liquid amount editor missing');
   await liqShock.locator('#shockprod').selectOption('hth');
   await page.locator('#steps .step', {hasText: 'Shock is needed'}).locator('[data-bags]').click();
@@ -152,8 +157,14 @@ async function visibleText(locator) {
   assert(await page.locator('#shockcalc #shockprod').count() === 1, 'optional product select missing');
   assert(await page.locator('#shockcalc [data-bags="opt"]').count() === 1, 'optional bag counter missing');
   const optBags = Number(await page.locator('#shockcalc [data-bags="opt"]').inputValue());
-  assert(Math.abs(optBags - 1.5) < 0.05, 'expected 1.5 optional bags, got ' + optBags);
-  assert(calc.includes('full 2nd bag once opened'), 'optional fractional bag note missing');
+  assert(optBags === 2, 'expected 2 optional bags after rounding 1.5 up, got ' + optBags);
+  const optAmount = await page.locator('#shockcalc .shockamt').innerText();
+  assert(optAmount.startsWith('2 bags (2 lbs / approx. 4 level cups / 32 oz)'), 'optional rounded amount ' + optAmount);
+  assert(calc.includes('The calculated dose is 1.5 bags. Round up to 2 bags, because an opened bag cannot be saved. Use every bag you open.'), 'optional round-up note missing');
+  assert(!calc.includes('1.5 bags ('), 'fractional weekly dose still on the optional amount line');
+  await page.locator('#shockcalc details.shockmath summary').click();
+  const optMath = await page.locator('#shockcalc details.shockmath').innerText();
+  assert(optMath.includes('Calculated dose: 1.5 bags'), 'weekly calculated dose missing from math details: ' + optMath);
 
   await page.fill('#vol', '13500');
   if (!(await page.locator('#shockcalc').evaluate(el => el.open))) await page.locator('#shockcalc > summary').click();
@@ -169,6 +180,25 @@ async function visibleText(locator) {
   await page.locator('#shockcalc .markbtn').click();
   const weekly = await page.evaluate(() => JSON.parse(localStorage.getItem('pool_history'))[0]);
   assert(weekly.chem && weekly.chem.amount === '2 bags', 'optional mark ' + JSON.stringify(weekly));
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.fill('#vol', '10500');
+  await page.fill('#fc', '0');
+  await page.fill('#cya', '40');
+  await page.fill('#ta', '100');
+  await page.fill('#ph', '7.4');
+  const halfShock = page.locator('#steps .step', {hasText: 'Shock is needed'});
+  const halfAmount = await halfShock.locator('.shockamt').innerText();
+  assert(halfAmount === '3 bags (3 lbs / approx. 6 level cups / 48 oz)', '2.5-bag dose amount ' + halfAmount);
+  const halfText = await visibleText(halfShock);
+  assert(halfText.includes('The calculated dose is 2.5 bags. Round up to 3 bags, because an opened bag cannot be saved. Use every bag you open.'), '2.5-bag note ' + halfText);
+  assert(Number(await halfShock.locator('[data-bags]').inputValue()) === 3, '2.5-bag stepper should start at 3');
+  if (!(await halfShock.locator('details.shockmath').evaluate(el => el.open))) {
+    await halfShock.locator('details.shockmath summary').click();
+  }
+  const halfMath = await halfShock.locator('details.shockmath').innerText();
+  assert(halfMath.includes('Calculated dose: 2.5 bags'), '2.5 calculated dose missing from math: ' + halfMath);
 
   await page.fill('#fc', '');
   assert((await page.locator('#shockcalc > summary').innerText()).includes('Shock calculator'), 'blank FC summary');

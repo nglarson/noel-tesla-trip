@@ -65,4 +65,24 @@ const sodaThenAcid = P.build(Object.assign({}, base, {ta: 70, ph: 7.8}));
 const sodaStep = sodaThenAcid.steps.find(s => s.key === 'ta');
 assert(/baking soda and acid/i.test(sodaStep.waitDetail || ''), 'baking soda before muriatic should warn about acid: ' + sodaStep.waitDetail);
 
+const weekly = P.shockAdvice(Object.assign({}, base, {fc: 3}), 'hth');
+assert(weekly.doseIsLabel, 'weekly shock should use the bag label dose');
+assert(Math.abs(weekly.dose.calculatedBags - 1.5) < 0.05, 'weekly calculated bags ' + weekly.dose.calculatedBags);
+assert(weekly.dose.bags === 2, 'weekly bags should round up to 2, got ' + weekly.dose.bags);
+assert(weekly.dose.pounds === 2 && weekly.dose.ounces === 32, 'weekly rounded weight ' + weekly.dose.pounds + ' / ' + weekly.dose.ounces);
+assert(Math.abs(weekly.labelDose.bags - 1.5) < 0.05, 'label dose should stay unrounded');
+
+const twoHalf = P.shockAdvice({volume: 10500, fc: 0, ph: 7.4, ta: 100, cya: 40, th: 250, strength: 12.5}, 'hth');
+assert(Math.abs(twoHalf.dose.calculatedBags - 2.5) < 0.05, 'expected 2.5 calculated bags, got ' + twoHalf.dose.calculatedBags);
+assert(twoHalf.dose.bags === 3, '2.5 bags should round up to 3, got ' + twoHalf.dose.bags);
+assert(twoHalf.dose.pounds === 3 && twoHalf.dose.ounces === 48, 'rounded 3-bag weight ' + twoHalf.dose.pounds);
+assert(P.build({volume: 10500, fc: 0, ph: 7.4, ta: 100, cya: 40, th: 250, strength: 12.5, shockProduct: 'hth'}).steps.find(s => s.key === 'shock').bags === 3, 'plan step bags should be 3');
+
+const wholeWeekly = P.shockAdvice(Object.assign({}, base, {volume: 13500, fc: 3}), 'hth');
+assert(wholeWeekly.dose.bags === 1 && wholeWeekly.dose.calculatedBags === 1, 'whole weekly bag should stay 1');
+
+const liquid = P.shockAdvice(Object.assign({}, base, {fc: 0}), 'liquid');
+assert(liquid.dose.amountMain === '42 cups', 'liquid dose changed: ' + liquid.dose.amountMain);
+assert(liquid.dose.calculatedBags == null, 'liquid shock should not get bag rounding');
+
 console.log('UNIT TESTS PASSED');
