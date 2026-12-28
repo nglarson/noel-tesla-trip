@@ -21,7 +21,9 @@ function read() {
     strengthChoice: $('str').value,
     customPct: $('strpct').value,
     half: $('half').checked,
-    shockProduct: shockProduct
+    shockProduct: shockProduct,
+    testSource: $('source').value || 'strip',
+    taAdjusted: $('source').value === 'accublue' ? $('taadj').checked : false
   };
 }
 
@@ -34,6 +36,13 @@ function chlorinePercent() {
 
 function syncStrength() {
   $('customrow').hidden = $('str').value !== 'custom';
+}
+function syncSource() {
+  const accu = $('source').value === 'accublue';
+  $('taadjrow').hidden = !accu;
+  if (accu) $('sourcenote').textContent = 'Leslie\'s AccuBlue often prints TA with an asterisk after subtracting about CYA/3. Leave the box checked if your report has that mark.';
+  else if ($('source').value === 'drop') $('sourcenote').textContent = 'Liquid drop kits read true total alkalinity. Enter the numbers as measured.';
+  else $('sourcenote').textContent = 'Test strips are the default. Pick Leslie\'s AccuBlue or a liquid drop kit if that is how you tested.';
 }
 
 let shockChosen = false;
@@ -60,7 +69,11 @@ function loadSettings() {
   else if (s.strength != null && s.strength !== '') { $('str').value = 'custom'; if (!$('strpct').value) $('strpct').value = s.strength; }
   if (s.customPct != null && s.customPct !== '') $('strpct').value = s.customPct;
   $('half').checked = !!s.half;
+  if (s.testSource === 'accublue' || s.testSource === 'drop' || s.testSource === 'strip') $('source').value = s.testSource;
+  if (s.taAdjusted === false) $('taadj').checked = false;
+  else $('taadj').checked = true;
   syncStrength();
+  syncSource();
   const products = {hth: 1, liquid: 1, cal65: 1, cal73: 1, dichlor: 1};
   shockChosen = !!s.shockChosen;
   if (shockChosen && s.shockProd && products[s.shockProd]) shockProduct = s.shockProd;
@@ -70,6 +83,76 @@ function loadSettings() {
 function tag(kind) {
   const label = kind === 'ok' ? 'OK' : kind === 'low' ? 'Low' : kind === 'high' ? 'High' : '—';
   return `<span class="tag ${kind}">${label}</span>`;
+}
+function badge(kind) {
+  const label = kind === 'ok' ? 'NORMAL' : kind === 'low' ? 'LOW' : kind === 'high' ? 'HIGH' : '—';
+  return `<span class="badge ${kind}">${label}</span>`;
+}
+const PAD_META = {
+  fc: {name: 'Free Available Chlorine (FAC)', ideal: 'Ideal is about 2–4 ppm when CYA is 30–50. Above CYA 50 the target scales to about 7.5% of CYA.'},
+  ph: {name: 'pH', ideal: 'Ideal is 7.2–7.6.'},
+  ta: {name: 'Total Alkalinity (TA)', ideal: 'Ideal is 80–120 ppm.'},
+  th: {name: 'Total Hardness (TH)', ideal: 'Ideal is 200–400 ppm.'},
+  cya: {name: 'Cyanuric Acid (CYA)', ideal: 'Ideal is 30–50 ppm.'}
+};
+let openPads = {};
+let showAllOpen = false;
+function swatchCss(field, value) {
+  const rgb = (window.PoolScan && PoolScan.swatchFor) ? PoolScan.swatchFor(field, value) : [220, 220, 220];
+  return 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+}
+function padMeaning(key, plan) {
+  const st = plan.status[key];
+  const r = plan.readings;
+  const v = key === 'ta' ? r.ta : r[key];
+  const shown = isFinite(v) ? v : '—';
+  if (key === 'fc') {
+    if (st === 'low') return 'Free chlorine is ' + shown + ' ppm, below the ' + plan.aim.target + ' ppm target for this CYA. Raise it with liquid chlorine or shock after alkalinity and pH are in range.';
+    if (st === 'high') return 'Free chlorine is ' + shown + ' ppm, which is high. Do not add more chlorine. Let the sun bring it down, then retest.';
+    return 'Free chlorine is ' + shown + ' ppm, in the working range for this CYA (target ' + plan.aim.target + ' ppm).';
+  }
+  if (key === 'ph') {
+    if (st === 'low') return 'pH is ' + shown + '. Low pH can etch surfaces and sting eyes. Raise it with borax after alkalinity is in range.';
+    if (st === 'high') return 'pH is ' + shown + '. High pH makes chlorine weak and can cloud the water. Lower it with a small dose of muriatic acid.';
+    return 'pH is ' + shown + ', in the ideal 7.2–7.6 range.';
+  }
+  if (key === 'ta') {
+    const dose = isFinite(r.taForDose) ? r.taForDose : r.ta;
+    const extra = r.taAdjusted ? ' Leslie\'s printed ' + shown + '; estimated raw TA is ' + dose + ' ppm, and that is the number used for dosing.' : '';
+    if (st === 'low') return 'Alkalinity is low, so pH will bounce around. Raise it with baking soda.' + extra;
+    if (st === 'high') return 'Alkalinity is high. Lower it with muriatic acid, then retest pH.' + extra;
+    return 'Alkalinity is in the ideal 80–120 ppm range.' + extra;
+  }
+  if (key === 'cya') {
+    if (st === 'low') return 'CYA is ' + shown + ' ppm. Without enough stabilizer, sunlight burns chlorine off in a few hours. Add cyanuric acid granules.';
+    if (st === 'high') return 'CYA is ' + shown + ' ppm. No chemical removes it. Drain and refill to dilute it back toward 40 ppm.';
+    return 'CYA is ' + shown + ' ppm, in the ideal 30–50 ppm range.';
+  }
+  if (st === 'low') return 'Hardness is ' + shown + ' ppm. Low hardness can etch plaster. A calcium increaser is the usual fix. This plan does not dose it.';
+  if (st === 'high') return 'Hardness is ' + shown + ' ppm. High hardness can scale. Drain and refill is the usual fix. This plan does not dose it.';
+  return 'Hardness is ' + shown + ' ppm, in the ideal 200–400 ppm range.';
+}
+function renderPads(plan) {
+  const keys = ['fc', 'ph', 'ta', 'th', 'cya'];
+  $('pads').innerHTML = keys.map(k => {
+    const v = plan.readings[k];
+    const shown = isFinite(v) ? v : '—';
+    const st = plan.status[k];
+    const open = !!openPads[k] || showAllOpen;
+    const toggle = (st === 'ok' || st === 'none') ? (open ? '− Learn more' : '+ Learn more') : (open ? '− Get recommendations' : '+ Get recommendations');
+    return `<article class="padcard" data-pad="${k}">
+      <div class="swatchwrap"><div class="swatch" style="background:${swatchCss(k, v)}"></div><div class="swatchval">${esc(shown)}</div></div>
+      <div class="padbody">
+        <div class="padname">${esc(PAD_META[k].name)}</div>
+        <div class="padstatus">${badge(st)}<button type="button" class="padtoggle" data-padtoggle="${k}">${toggle}</button></div>
+        <div class="paddetail"${open ? '' : ' hidden'}><p>${esc(PAD_META[k].ideal)}</p><p>${esc(padMeaning(k, plan))}</p></div>
+      </div>
+    </article>`;
+  }).join('');
+}
+function renderNotes(plan) {
+  const notes = plan.notes || [];
+  $('notes').innerHTML = notes.map(n => `<div class="note ${n.kind === 'warn' ? 'warn' : 'info'}">${esc(n.text)}</div>`).join('');
 }
 
 function esc(s) {
@@ -487,14 +570,17 @@ function render() {
     const shown = isFinite(v) ? v : '—';
     return `<div class="pill"><span>${names[k]} <b>${esc(shown)}</b></span>${tag(plan.status[k])}</div>`;
   }).join('');
+  renderPads(plan);
+  renderNotes(plan);
+  $('showall').textContent = showAllOpen ? 'Hide all solutions & recommendations' : 'Show all solutions & recommendations';
   let aim = `Chlorine target for this CYA: ${plan.aim.target} ppm (aim ${plan.aim.range}).`;
-  if (plan.aim.warn) aim += ' CYA is above 50, so chlorine gets weak.';
+  if (plan.aim.warn) aim += ' CYA is above 50, so chlorine gets weak. Drain and dilute CYA back to 30–50 ppm when you can.';
   if (plan.combined != null) aim += ` Combined chlorine is about ${plan.combined} ppm (total minus free).`;
   $('aim').textContent = aim;
   const hard = plan.status.th === 'low' || plan.status.th === 'high'
     ? ' Hardness is out of range. This plan does not dose it. If you add calcium increaser yourself, keep it at least 4 hours away from these chemicals.'
     : '';
-  const intro = `<div class="pre">Run the pump at least 30 minutes before the first chemical (1–2 hours is ideal). Add one chemical at a time and retest before the next step.${hard}</div>`;
+  const intro = `<div class="pre">Run the pump at least 30 minutes before the first chemical (1–2 hours is ideal). Add one chemical at a time and retest before the next step. Never mix acid with chlorine or baking soda.${hard}</div>`;
   shownSteps = plan.steps;
   if (!plan.steps.length) {
     $('steps').innerHTML = intro + '<p>These readings are in range, and the water is not marked cloudy. No chemical dose right now. Keep the pump on its normal schedule and test again in a few days.</p>' + optionalShockHtml(advice, plan);
@@ -502,18 +588,22 @@ function render() {
     return;
   }
   $('steps').innerHTML = intro + plan.steps.map(step => {
+    const pausedClass = step.paused ? ' paused' : '';
     if (step.key === 'shock') {
-      const bits = [`<div class="step shockstep"><h3>${step.n}. ${esc(step.title)}</h3>`];
+      const bits = [`<div class="step shockstep${pausedClass}"><p class="priority">Priority ${step.n}</p><h3>${step.n}. ${esc(step.title)}</h3>`];
+      if (step.hold) bits.push(`<div class="hold">${esc(step.hold)}</div>`);
       bits.push(shockSectionsHtml(advice, plan, false));
-      const added = addedSince(step);
-      if (added) bits.push(`<p class="added">Added at ${esc(clock(added.at))}</p>`);
-      else if (step.bagsFirst) bits.push(markControls(String(step.n), true, step.bags || 1, ''));
-      else bits.push(markControls(String(step.n), false, 0, doseLabel(step)));
+      if (!step.paused) {
+        const added = addedSince(step);
+        if (added) bits.push(`<p class="added">Added at ${esc(clock(added.at))}</p>`);
+        else if (step.bagsFirst) bits.push(markControls(String(step.n), true, step.bags || 1, ''));
+        else bits.push(markControls(String(step.n), false, 0, doseLabel(step)));
+      }
       bits.push(shockMathHtml(advice));
       bits.push('</div>');
       return bits.join('');
     }
-    const bits = [`<div class="step"><h3>${step.n}. ${esc(step.title)}</h3>`];
+    const bits = [`<div class="step${pausedClass}"><p class="priority">Priority ${step.n}</p><h3>${step.n}. ${esc(step.title)}</h3>`];
     if (step.bagsFirst) {
       bits.push(`<div class="amt">${amountLine(step)}</div>`);
       bits.push(`<p>${esc(step.chemical)}</p>`);
@@ -527,7 +617,7 @@ function render() {
     if (step.note) bits.push(`<p class="gray">${esc(step.note)}</p>`);
     if (step.why) bits.push(`<p class="why"><b>Why.</b> ${esc(step.why)}</p>`);
     bits.push(`<p><b>How.</b> ${esc(step.how)}</p>`);
-    if (!step.info) {
+    if (!step.info && !step.paused) {
       const added = addedSince(step);
       if (added) bits.push(`<p class="added">Added at ${esc(clock(added.at))}</p>`);
       else if (step.bagsFirst) {
@@ -592,8 +682,9 @@ function renderHist() {
     const r = item.readings || {};
     const doses = (item.plan || []).map(p => `${p.n}. ${esc(p.chemical === 'Alum' ? 'Aluminum Sulfate (alum)' : p.chemical)} ${esc(p.amount)}`).join('<br>');
     const via = item.scanned ? ' · scanned' : '';
+    const sourceLabel = item.testSource === 'accublue' ? 'Leslie\'s AccuBlue' : item.testSource === 'drop' ? 'Liquid Drop Kit' : 'Test Strip';
     const thumb = item.hasPhoto ? `<button type="button" class="stripthumb" data-photo="${esc(item.id)}" aria-label="View scanned strip"><img alt="Scanned test strip"></button>` : '';
-    return `<div class="hist"><b>${esc(when)}</b>${via}<br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div>${thumb}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
+    return `<div class="hist"><b>${esc(when)}</b>${via} · ${esc(sourceLabel)}<br>FC ${esc(r.fc)} · pH ${esc(r.ph)} · TA ${esc(r.ta)} · CYA ${esc(r.cya)} · TH ${esc(r.th)}${r.cloudy ? ' · cloudy' : ''}<div class="gray">${doses || 'No dose'}</div>${thumb}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
   }).join('');
   fillThumbs();
 }
@@ -651,6 +742,8 @@ async function saveTest() {
     half: plan.half,
     scanned: scanned,
     hasPhoto: hasPhoto,
+    testSource: input.testSource || 'strip',
+    taAdjusted: !!input.taAdjusted,
     plan: snapshotPlan(plan)
   });
   render();
@@ -658,16 +751,36 @@ async function saveTest() {
 }
 
 let planPointer = false;
-$('form').addEventListener('input', () => { syncStrength(); saveSettings(); render(); });
+$('form').addEventListener('input', () => { syncStrength(); syncSource(); saveSettings(); render(); });
 $('form').addEventListener('change', () => {
   syncStrength();
+  syncSource();
   saveSettings();
-  if (planPointer) return;
+  if (planPointer || resultsPointer) return;
+  const active = document.activeElement;
+  if (active && !$('form').contains(active)) return;
   render();
 });
+$('showall').addEventListener('click', () => {
+  showAllOpen = !showAllOpen;
+  if (showAllOpen) openPads = {fc: true, ph: true, ta: true, th: true, cya: true};
+  else openPads = {};
+  render();
+  if (showAllOpen && $('plan') && $('plan').scrollIntoView) $('plan').scrollIntoView({block: 'start'});
+});
+$('pads').addEventListener('click', e => {
+  const btn = e.target.closest('[data-padtoggle]');
+  if (!btn) return;
+  const key = btn.dataset.padtoggle;
+  openPads[key] = !openPads[key];
+  if (!openPads[key]) showAllOpen = false;
+  render();
+});
+let resultsPointer = false;
 $('plan').addEventListener('pointerdown', () => { planPointer = true; });
-document.addEventListener('pointerup', () => { planPointer = false; });
-document.addEventListener('pointercancel', () => { planPointer = false; });
+$('meters').addEventListener('pointerdown', () => { resultsPointer = true; });
+document.addEventListener('pointerup', () => { planPointer = false; resultsPointer = false; });
+document.addEventListener('pointercancel', () => { planPointer = false; resultsPointer = false; });
 $('save').addEventListener('click', saveTest);
 $('steps').addEventListener('click', e => {
   const bagBtn = e.target.closest('[data-bag]');
@@ -854,13 +967,19 @@ function drawScan() {
 function showReview(hits) {
   scanView.hits = hits;
   drawScan();
+  const quality = PoolScan.assessScan ? PoolScan.assessScan(hits) : {warnings: []};
+  const warnHtml = (quality.warnings || []).map(text => `<div class="warn scanwarn">${esc(text)}</div>`).join('');
+  const stripId = $('striptype').value || '5';
   const rows = hits.map(h => {
     const low = h.confidence === 'low';
-    return `<label class="padrow"><span>${esc(h.label)}</span><input class="${low ? 'conf-low' : ''}" data-read="${esc(h.field)}" inputmode="decimal" value="${esc(h.value)}"><span class="tag ${low ? 'low' : 'ok'}">${low ? 'Check' : h.confidence}</span></label>${low ? '<p class="warn">Low confidence. Check or edit this pad.</p>' : ''}`;
+    const issues = h.quality && h.quality.issues && h.quality.issues.length ? h.quality.issues.join(', ') : '';
+    const rgb = h.rgb || PoolScan.swatchFor(h.field, h.value);
+    return `<div class="scanpad"><label class="padrow"><span class="scanswatch" style="background:rgb(${rgb[0]},${rgb[1]},${rgb[2]})"></span><span>${esc(h.label)}</span><input class="${low ? 'conf-low' : ''}" data-read="${esc(h.field)}" inputmode="decimal" value="${esc(h.value)}"><span class="tag ${low ? 'low' : 'ok'}">${low ? 'Check' : h.confidence}</span></label><div class="scanadj"><button type="button" class="sm" data-scanstep="-1" data-field="${esc(h.field)}" aria-label="Lower ${esc(h.label)}">−</button><button type="button" class="sm" data-scanstep="1" data-field="${esc(h.field)}" aria-label="Raise ${esc(h.label)}">+</button><span class="muted">Tap to adjust this pad</span></div>${low ? '<p class="warn">Low confidence. Check or edit this pad.</p>' : ''}${issues ? '<p class="warn">This pad looks ' + esc(issues) + '. Tap − or + to correct it.</p>' : ''}</div>`;
   }).join('');
   $('scanreview').hidden = false;
-  $('scanreview').innerHTML = rows + '<p class="muted">Bromine is shown when the strip has that pad. Pool Care does not dose bromine.</p>';
+  $('scanreview').innerHTML = warnHtml + rows + '<p class="muted">Tap − or + to step a pad through the chart values, or type the number. Bromine is shown when the strip has that pad. Pool Care does not dose bromine.</p>';
   $('scanuse').hidden = false;
+  scanView.stripId = stripId;
 }
 function readCanvasImage() {
   const canvas = $('scancanvas');
@@ -1041,6 +1160,29 @@ $('scancanvas').addEventListener('pointerdown', scanPointer);
 $('scancanvas').addEventListener('pointermove', e => { if (drag) scanPointer(e); });
 $('scancanvas').addEventListener('pointerup', scanPointer);
 $('photoclose').addEventListener('click', closePhoto);
+$('scanreview').addEventListener('click', e => {
+  const btn = e.target.closest('[data-scanstep]');
+  if (!btn) return;
+  const field = btn.dataset.field;
+  const input = $('scanreview').querySelector('[data-read="' + field + '"]');
+  if (!input) return;
+  const next = PoolScan.stepChartValue($('striptype').value || '5', field, +input.value, Number(btn.dataset.scanstep));
+  input.value = String(next);
+  const swatch = btn.closest('.scanpad') && btn.closest('.scanpad').querySelector('.scanswatch');
+  if (swatch && PoolScan.swatchFor) {
+    const rgb = PoolScan.swatchFor(field, next);
+    swatch.style.background = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+  }
+});
+$('scanreview').addEventListener('input', e => {
+  const input = e.target.closest('[data-read]');
+  if (!input) return;
+  const swatch = input.closest('.scanpad') && input.closest('.scanpad').querySelector('.scanswatch');
+  if (swatch && PoolScan.swatchFor) {
+    const rgb = PoolScan.swatchFor(input.dataset.read, +input.value);
+    swatch.style.background = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+  }
+});
 $('scanuse').addEventListener('click', async () => {
   $('scanreview').querySelectorAll('[data-read]').forEach(input => {
     const field = input.dataset.read;
@@ -1049,6 +1191,8 @@ $('scanuse').addEventListener('click', async () => {
     if (v === '') return;
     $(field).value = v;
   });
+  $('source').value = 'strip';
+  syncSource();
   fromScan = true;
   pendingStrip = null;
   if (scanView && scanView.image) {
@@ -1065,6 +1209,7 @@ $('scanuse').addEventListener('click', async () => {
 });
 loadStrip();
 loadSettings();
+syncSource();
 render();
 renderHist();
 if ('serviceWorker' in navigator) {

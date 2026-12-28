@@ -384,13 +384,85 @@
       const raw = samplePad(data, w, h, p.x, p.y, radius, white);
       const rgb = cast ? correctColor(raw, white) : raw;
       const hit = matchChart(rgb, pad.chart);
+      const quality = padQuality(data, w, h, p.x, p.y, radius, rgb, pad.field, hit.value);
       return {
         field: pad.field, label: pad.label,
         value: roundReading(pad.field, hit.value),
         confidence: hit.confidence, deltaE: Math.round(hit.deltaE * 10) / 10,
-        x: p.x, y: p.y, rgb: rgb.map(v => Math.round(v))
+        x: p.x, y: p.y, rgb: rgb.map(v => Math.round(v)),
+        quality: quality
       };
     });
+  }
+  function padQuality(data, w, h, x, y, radius, rgb, field, value) {
+    const samples = [];
+    const x0 = Math.round(x), y0 = Math.round(y);
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const xx = x0 + dx, yy = y0 + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        samples.push(pix(data, w, xx, yy));
+      }
+    }
+    const lums = samples.map(lum);
+    const mean = lums.length ? lums.reduce((s, v) => s + v, 0) / lums.length : lum(rgb);
+    const variance = lums.length ? lums.reduce((s, v) => s + (v - mean) * (v - mean), 0) / lums.length : 0;
+    const spread = Math.sqrt(variance);
+    const L = lum(rgb);
+    const S = sat(rgb);
+    const issues = [];
+    if (L >= 210 && S <= 0.16) issues.push('washed');
+    if ((field === 'fc' || field === 'tc') && +value === 0 && L >= 215 && S <= 0.2) issues.push('bleached');
+    if (spread >= 28) issues.push('uneven');
+    return {lum: Math.round(L), sat: Math.round(S * 100) / 100, spread: Math.round(spread * 10) / 10, issues: issues};
+  }
+  function assessScan(hits) {
+    const warnings = [];
+    const list = hits || [];
+    if (list.some(h => h.quality && h.quality.issues.indexOf('washed') >= 0)) {
+      warnings.push('Some pads look washed out. Check the photo in even daylight, then tap any reading that looks wrong.');
+    }
+    if (list.some(h => h.quality && h.quality.issues.indexOf('bleached') >= 0)) {
+      warnings.push('The chlorine pad looks bleached. If you recently shocked, mix pool water 50/50 with plain tap water and dip a fresh strip.');
+    }
+    if (list.some(h => h.quality && h.quality.issues.indexOf('uneven') >= 0)) {
+      warnings.push('Lighting looks uneven on one or more pads. Shade or glare can throw the colors off.');
+    }
+    const lums = list.map(h => h.quality && isFinite(h.quality.lum) ? h.quality.lum : lum(h.rgb || [0, 0, 0]));
+    if (lums.length >= 2) {
+      const span = Math.max.apply(null, lums) - Math.min.apply(null, lums);
+      if (span >= 70) warnings.push('The strip is brighter on one end than the other. Retake the photo in even light if you can.');
+    }
+    return {warnings: warnings, hits: list};
+  }
+  function chartStops(stripId, field) {
+    const strip = STRIPS[stripId] || STRIPS['5'];
+    const pad = strip.pads.find(p => p.field === field);
+    return pad ? pad.chart.map(c => c.value) : [];
+  }
+  function nearestChartValue(stripId, field, value) {
+    const stops = chartStops(stripId, field);
+    if (!stops.length || !isFinite(+value)) return value;
+    let best = stops[0];
+    stops.forEach(v => { if (Math.abs(v - value) < Math.abs(best - value)) best = v; });
+    return best;
+  }
+  function stepChartValue(stripId, field, value, dir) {
+    const stops = chartStops(stripId, field);
+    if (!stops.length) return value;
+    const nearest = nearestChartValue(stripId, field, value);
+    let i = stops.indexOf(nearest);
+    if (i < 0) i = 0;
+    i = Math.max(0, Math.min(stops.length - 1, i + (dir < 0 ? -1 : 1)));
+    return stops[i];
+  }
+  function swatchFor(field, value) {
+    const pads = STRIPS['5'].pads.concat(STRIPS['6'].pads, STRIPS['7'].pads);
+    const pad = pads.find(p => p.field === field) || STRIPS['5'].pads[0];
+    if (!isFinite(+value)) return pad.chart[0].rgb;
+    let best = pad.chart[0];
+    pad.chart.forEach(c => { if (Math.abs(c.value - value) < Math.abs(best.value - value)) best = c; });
+    return best.rgb;
   }
   function samplePad(data, w, h, x, y, radius, white) {
     const colors = [];
@@ -439,5 +511,5 @@
     return data;
   }
 
-  return {STRIPS: STRIPS, scanStrip: scanStrip, findStrip: findStrip, paintBuffer: paintBuffer, chartColor: chartColor, rgbToLab: rgbToLab, deltaE: deltaE};
+  return {STRIPS: STRIPS, scanStrip: scanStrip, findStrip: findStrip, paintBuffer: paintBuffer, chartColor: chartColor, rgbToLab: rgbToLab, deltaE: deltaE, assessScan: assessScan, chartStops: chartStops, stepChartValue: stepChartValue, nearestChartValue: nearestChartValue, swatchFor: swatchFor};
 });

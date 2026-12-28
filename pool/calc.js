@@ -68,10 +68,14 @@
 
   function fcAim(cya) {
     const c = +cya;
-    if (!isFinite(c)) return {target: 3, range: '2–4', warn: false};
-    if (c > 50) return {target: 5, range: 'about 5', warn: true};
-    if (c >= 41) return {target: 4, range: '3–5', warn: false};
-    return {target: 3, range: '2–4', warn: false};
+    if (!isFinite(c)) return {target: 3, range: '2–4', warn: false, scaled: false};
+    if (c > 50) {
+      // About 7.5% of CYA, rounded to a whole ppm, and never below the old 5 ppm floor.
+      const target = Math.max(5, Math.round(c * 0.075));
+      return {target: target, range: 'about ' + target, warn: true, scaled: true};
+    }
+    if (c >= 41) return {target: 4, range: '3–5', warn: false, scaled: false};
+    return {target: 3, range: '2–4', warn: false, scaled: false};
   }
 
   function band(value, lo, hi) {
@@ -82,18 +86,85 @@
     return 'ok';
   }
 
+  function fcBand(fc, cya) {
+    if (fc == null || fc === '' || !isFinite(+fc)) return 'none';
+    const n = +fc;
+    const aim = fcAim(cya);
+    if (n > 10) return 'high';
+    if (aim.scaled) {
+      if (n < aim.target - 0.5) return 'low';
+      if (n > aim.target + 2) return 'high';
+      return 'ok';
+    }
+    const lo = aim.target <= 3 ? 2 : 3;
+    const hi = aim.target <= 3 ? 4 : 5;
+    return band(n, lo, hi);
+  }
+
   function statuses(r) {
+    const ta = r && r.taForDose != null && isFinite(+r.taForDose) ? r.taForDose : (r && r.ta);
     return {
-      fc: band(r.fc, 1, 3),
-      ph: band(r.ph, 7.2, 7.6),
-      ta: band(r.ta, 80, 120),
-      cya: band(r.cya, 30, 50),
-      th: band(r.th, 200, 400)
+      fc: fcBand(r && r.fc, r && r.cya),
+      ph: band(r && r.ph, 7.2, 7.6),
+      ta: band(ta, 80, 120),
+      cya: band(r && r.cya, 30, 50),
+      th: band(r && r.th, 200, 400)
     };
   }
 
+  function testSourceOf(input) {
+    const s = input && input.testSource;
+    if (s === 'accublue' || s === 'drop' || s === 'strip') return s;
+    return 'strip';
+  }
+
+  function taAdjustedOf(input, source) {
+    if (source !== 'accublue') return false;
+    if (input && input.taAdjusted === false) return false;
+    return true;
+  }
+
+  function rawTaFromAdjusted(ta, cya) {
+    if (!isFinite(+ta) || !isFinite(+cya)) return NaN;
+    return Math.round(+ta + (+cya) / 3);
+  }
+
+  function sourceNotes(r) {
+    const notes = [];
+    const source = r.testSource || 'strip';
+    if (source === 'accublue' && r.taAdjusted && isFinite(r.taEntered) && isFinite(r.cya)) {
+      notes.push({
+        kind: 'info',
+        text: 'Leslie\'s TA ' + r.taEntered + ' is CYA-adjusted. Estimated raw TA is ' + r.taEntered + ' + ' + r.cya + '/3 = ' + r.taForDose + ' ppm. Doses use the raw TA.'
+      });
+    }
+    if (source === 'accublue' && isFinite(r.fc) && r.fc >= 15) {
+      notes.push({kind: 'warn', text: 'Leslie\'s AccuBlue free chlorine tops out at 15 ppm. The actual value may be higher.'});
+    }
+    if (source === 'accublue' && isFinite(r.cya) && r.cya >= 150) {
+      notes.push({kind: 'warn', text: 'Leslie\'s AccuBlue CYA tops out at 150 ppm. The actual value may be higher.'});
+    }
+    if (source === 'strip' && isFinite(r.fc) && r.fc >= 10) {
+      notes.push({kind: 'warn', text: 'This test strip\'s free chlorine pad tops out at 10 ppm. The actual value may be higher.'});
+    }
+    if (source === 'strip' && isFinite(r.cya) && r.cya >= 150) {
+      notes.push({kind: 'warn', text: 'This test strip\'s CYA pad tops out at 150 ppm. The actual value may be higher.'});
+    }
+    if (isFinite(r.fc) && r.fc > 10) {
+      notes.push({kind: 'warn', text: 'Free chlorine is over 10 ppm. pH and Total Alkalinity readings are unreliable above 10 ppm chlorine. Hold off on pH and alkalinity chemicals until chlorine drops below 10 ppm and you retest.'});
+    }
+    if (source === 'strip' && isFinite(r.fc) && r.fc === 0) {
+      notes.push({kind: 'info', text: 'If you recently shocked, mix pool water 50/50 with plain tap water and dip a fresh strip. If chlorine appears, the pad was bleached white, not truly zero.'});
+    }
+    if (isFinite(r.cya) && r.cya > 50) {
+      notes.push({kind: 'info', text: 'CYA is above 50 ppm, so the chlorine target is scaled to about ' + fcAim(r.cya).target + ' ppm. Draining and diluting CYA back to 30–50 ppm is the real fix.'});
+    }
+    return notes;
+  }
+
   function closeEnough(r, aim) {
-    const ta = +r.ta, ph = +r.ph, fc = +r.fc;
+    const ta = r.taForDose != null && isFinite(+r.taForDose) ? +r.taForDose : +r.ta;
+    const ph = +r.ph, fc = +r.fc;
     return ta >= 70 && ta <= 140 && ph >= 7.0 && ph <= 7.8 && fc >= 1 && fc <= Math.max(5, aim.target + 1);
   }
 
@@ -102,24 +173,35 @@
     const half = !!input.half;
     const scale = scaleOf(volume, half);
     const chlorine = chlorineSpec(input.strength);
+    const testSource = testSourceOf(input);
+    const taAdjusted = taAdjustedOf(input, testSource);
+    const taEntered = num(input.ta);
+    const cyaNow = num(input.cya);
+    const taForDose = taAdjusted ? rawTaFromAdjusted(taEntered, cyaNow) : taEntered;
     const r = {
       fc: num(input.fc),
       tc: num(input.tc),
       ph: num(input.ph),
-      ta: num(input.ta),
-      cya: num(input.cya),
+      ta: taEntered,
+      taEntered: taEntered,
+      taForDose: isFinite(taForDose) ? taForDose : taEntered,
+      taAdjusted: taAdjusted,
+      cya: cyaNow,
       th: num(input.th),
       cloudy: !!input.cloudy,
-      peroxide: !!input.peroxide
+      peroxide: !!input.peroxide,
+      testSource: testSource
     };
     const aim = fcAim(r.cya);
     const st = statuses(r);
     const taBad = st.ta === 'low' || st.ta === 'high';
     const phBad = st.ph === 'low' || st.ph === 'high';
+    const taDose = isFinite(r.taForDose) ? r.taForDose : r.ta;
     const steps = [];
+    const notes = sourceNotes(r);
 
     if (st.ta === 'low') {
-      const ppm = 90 - r.ta;
+      const ppm = 90 - taDose;
       const lb = (ppm / 10) * 3 * scale;
       steps.push(powderStep({
         key: 'ta', title: 'Alkalinity is low', chemical: 'Baking soda',
@@ -130,13 +212,13 @@
         note: 'Target is 90 ppm.'
       }));
     } else if (st.ta === 'high') {
-      const ppm = r.ta - 110;
+      const ppm = taDose - 110;
       const floz = (ppm / 10) * 52 * scale;
       steps.push(liquidStep({
         key: 'ta', title: 'Alkalinity is high', chemical: 'Muriatic acid (31%)',
         floz: floz,
         why: 'Acid lowers alkalinity and also pulls pH down. Retest before you fix pH.',
-        how: 'Pour it slowly into the deep end with the pump running. Never add water to acid. Gloves and goggles.',
+        how: 'Pour it slowly into the deep end with the pump running. Never add water to acid. Never mix acid with chlorine or baking soda. Gloves and goggles.',
         after: 'Run pump at least 4 hours before retesting and doing the next step.'
       }));
     }
@@ -162,7 +244,7 @@
         key: 'ph', title: 'pH is high', chemical: 'Muriatic acid (31%)',
         floz: floz, cupsExact: cups,
         why: 'A small shot of acid lowers pH. Retest instead of adding a big dose.',
-        how: 'Pour it slowly into the deep end with the pump running. Never add water to acid. Gloves and goggles.',
+        how: 'Pour it slowly into the deep end with the pump running. Never add water to acid. Never mix acid with chlorine or baking soda. Gloves and goggles.',
         after: 'Run pump at least 4 hours before retesting and doing the next step. Only add more acid if pH is still high.',
         note: 'First dose is about half of 1 cup per 0.2 above 7.4, and not more than 2 cups on a 20,000-gallon pool. 7.8 starts at 1 cup, then retest.'
       });
@@ -191,10 +273,10 @@
         amountAlso: '',
         gray: 'Replace about ' + Math.round(volume * pct / 100).toLocaleString('en-US') + ' gal, then rebalance.',
         why: 'CYA protects chlorine, but too much CYA makes chlorine weak. No chemical removes it.',
-        how: 'Drain and refill until CYA is near 40, then retest and rebalance alkalinity, pH, and chlorine.',
+        how: (r.cya > 100 ? 'Do this first. ' : '') + 'Drain and refill until CYA is near 40, then retest and rebalance alkalinity, pH, and chlorine.',
         pumpBefore: 'Run the pump at least 30 minutes before you test.',
         pumpAfter: 'Run pump at least 4 hours before retesting and adding chemicals.',
-        warn: r.cya > 50 ? 'Chlorine gets weak at this CYA. Aim near 5 ppm until you dilute.' : ''
+        warn: r.cya > 50 ? 'Chlorine gets weak at this CYA. Aim near ' + aim.target + ' ppm until you dilute. Draining CYA back to 30–50 ppm is the real fix.' : ''
       });
     }
 
@@ -205,8 +287,8 @@
         amountMain: 'No chlorine dose',
         amountAlso: '',
         gray: 'Sunlight and time will bring it down.',
-        why: 'Extra chlorine is already in the water. Adding more will not help.',
-        how: 'Leave the cover open if you can, and let the sun work. Or use hydrogen peroxide in the last step.',
+        why: 'Extra chlorine is already in the water. Adding more will not help. pH and alkalinity readings are unreliable above 10 ppm chlorine.',
+        how: 'Leave the cover open if you can, and let the sun work. Hold off on pH and alkalinity chemicals until chlorine is below 10 ppm and you retest. Or use hydrogen peroxide later, never with chlorine.',
         pumpBefore: 'Run the pump at least 30 minutes so the reading is mixed.',
         pumpAfter: 'Run pump at least 4 hours before retesting.'
       });
@@ -221,7 +303,7 @@
         note: 'Only after alkalinity and pH are OK.'
       });
       if (taBad || phBad) provisional(step, 'Only after TA and pH are OK. Retest, then use this estimate.');
-      if (aim.warn) step.warn = ((step.warn ? step.warn + ' ' : '') + 'CYA is above 50, so chlorine gets weak. The target is 5 ppm until you dilute.');
+      if (aim.warn) step.warn = ((step.warn ? step.warn + ' ' : '') + 'CYA is above 50, so chlorine gets weak. The target is about ' + aim.target + ' ppm until you dilute. Draining CYA back to 30–50 ppm is the real fix.');
       steps.push(step);
     }
 
@@ -256,10 +338,47 @@
     }
 
     applyShockStep(steps, input);
+    applySafetyHolds(steps, r);
     steps.forEach((s, i) => { s.n = i + 1; });
     assignWaits(steps, aim);
     return {volume: volume, half: half, scale: scale, strength: chlorine.pct, readings: r, aim: aim, status: st, steps: steps,
+      notes: notes, testSource: testSource,
       combined: isFinite(r.fc) && isFinite(r.tc) ? Math.round((r.tc - r.fc) * 10) / 10 : null};
+  }
+
+  function pauseStep(step, text) {
+    if (!step) return;
+    step.paused = true;
+    step.provisional = true;
+    step.hold = text;
+  }
+
+  function applySafetyHolds(steps, r) {
+    const majorDrain = isFinite(r.cya) && r.cya > 100;
+    const highFc = isFinite(r.fc) && r.fc > 10;
+    if (majorDrain) {
+      const drainAt = steps.findIndex(s => s.key === 'cya' && s.info);
+      if (drainAt > 0) {
+        const drain = steps.splice(drainAt, 1)[0];
+        steps.unshift(drain);
+      }
+      steps.forEach(step => {
+        if (step.key === 'cya' && step.info) return;
+        const sodaOrAcid = step.key === 'ta' || step.key === 'ph';
+        const neutralizer = step.key === 'h2o2';
+        const chlorine = step.key === 'fc' || step.key === 'shock';
+        if (sodaOrAcid || neutralizer || chlorine || step.key === 'alum') {
+          pauseStep(step, 'Paused until after drain, refill, and retest. Do not add this to water you are about to drain.');
+        }
+      });
+    }
+    if (highFc) {
+      steps.forEach(step => {
+        if (step.key === 'ta' || step.key === 'ph') {
+          pauseStep(step, 'Paused until free chlorine is below 10 ppm and you retest. pH and Total Alkalinity readings are unreliable above 10 ppm chlorine.');
+        }
+      });
+    }
   }
 
   function chlorineSpec(strength) {
@@ -312,6 +431,12 @@
   }
 
   function describeWait(step, next, only, swimAt) {
+    if (step.paused) {
+      return {
+        headline: 'Paused',
+        detail: step.hold || 'Hold off until you retest.'
+      };
+    }
     if (step.key === 'alum') {
       const headline = 'Wait at least 8–12 hours';
       let detail = 'Run the pump 1–2 hours, then turn the pump OFF. Vacuum to waste, refill, and retest before any other chemical.';
@@ -744,7 +869,7 @@
   return {
     build: build, roundQuarter: roundQuarter, fcAim: fcAim, statuses: statuses, chlorineSpec: chlorineSpec, BASE: BASE,
     shockAdvice: shockAdvice, shockEffect: shockEffect, ppmText: ppmText, ppmRound: ppmRound,
-    wholeBagsToAdd: wholeBagsToAdd,
+    wholeBagsToAdd: wholeBagsToAdd, rawTaFromAdjusted: rawTaFromAdjusted, sourceNotes: sourceNotes,
     shock: {
       AVCL_OZ: AVCL_OZ, LB_PER_GAL: LB_PER_GAL, CH_PER_FC: CH_PER_FC, CYA_PER_FC: CYA_PER_FC,
       SHOCK_FC_FRACTION: SHOCK_FC_FRACTION, SHOCK_FC_MIN: SHOCK_FC_MIN, CC_SHOCK_MIN: CC_SHOCK_MIN,
