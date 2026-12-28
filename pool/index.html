@@ -17,7 +17,7 @@
 <header>
   <div>
     <h1>Pool Care</h1>
-    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v21</span></div>
+    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v22</span></div>
   </div>
   <button type="button" id="shareapp">Share this app</button>
 </header>
@@ -26,6 +26,14 @@
     <h2>Pool and test</h2>
     <button type="button" id="scanopen" class="scanbtn">Scan test strip</button>
     <p class="muted">Or type the numbers below. Scanning only fills these same boxes.</p>
+    <label for="source">Test source</label>
+    <select id="source">
+      <option value="strip" selected>Test Strip</option>
+      <option value="accublue">Leslie's AccuBlue</option>
+      <option value="drop">Liquid Drop Kit</option>
+    </select>
+    <label class="chk" id="taadjrow" hidden><input id="taadj" type="checkbox" checked> Leslie's TA is CYA-adjusted (marked with *)</label>
+    <p class="muted" id="sourcenote">Test strips are the default. Pick Leslie's AccuBlue or a liquid drop kit if that is how you tested.</p>
     <label for="vol">Pool volume (gallons)</label>
     <input id="vol" type="number" inputmode="decimal" min="100" step="100" value="20000">
     <div class="row">
@@ -77,13 +85,17 @@
 
   <section class="card" id="meters">
     <h2>Readings</h2>
-    <div id="pills" class="readings"></div>
+    <button type="button" id="showall" class="showall">Show all solutions &amp; recommendations</button>
+    <div id="notes"></div>
+    <div id="pads" class="pads"></div>
+    <div id="pills" class="readings" hidden></div>
     <p class="muted" id="aim"></p>
     <p class="muted">Total hardness changes slowly. Drain and refill, or a calcium increaser, is the usual fix. This plan does not dose it.</p>
   </section>
 
   <section class="card" id="plan">
-    <h2>Plan</h2>
+    <h2>Priority Action Plan</h2>
+    <p class="muted">Order of steps and wait times. Add one chemical at a time.</p>
     <div id="steps"></div>
   </section>
 

@@ -1,5 +1,6 @@
 :root{color-scheme:light;--ink:#102027;--muted:#5c6b73;--line:#d5dee3;--card:#fff;--bg:#e7f2f5;--ok:#157347;--okbg:#e5f6ec;--low:#9a6700;--lowbg:#fff6db;--high:#b42318;--highbg:#fde8e6;--blue:#0b6e8a}
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:env(safe-area-inset-bottom)}
 header{background:#0b3a4a;color:#fff;padding:14px 16px;padding-top:calc(14px + env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;gap:12px}
 #shareapp{width:auto;margin:0;min-height:44px;padding:10px 14px;background:#147a94;font-size:16px;flex:none}
@@ -15,6 +16,7 @@ input,select{width:100%;font-size:18px;padding:12px;border:1px solid var(--line)
 .row{display:flex;gap:10px}
 .row>div{flex:1;min-width:0}
 .chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:17px;color:var(--ink);margin-top:12px}
+.chk[hidden]{display:none}
 .chk input{width:22px;height:22px}
 button{font-size:17px;border:0;border-radius:10px;padding:12px 14px;min-height:48px;background:var(--blue);color:#fff;width:100%;margin-top:10px}
 button.ghost{background:#e6eef1;color:#123}
@@ -95,3 +97,31 @@ summary{font-size:17px;font-weight:650;min-height:44px;display:flex;align-items:
 .padrow input{flex:1}
 .padrow .tag{flex:none}
 .conf-low{outline:2px solid #b45309}
+.showall{display:block;width:auto;margin:4px 0 12px;padding:0;min-height:44px;background:transparent;color:#d00000;font-size:18px;font-weight:700;text-decoration:underline;text-align:left}
+.pads{display:grid;gap:10px}
+.padcard{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px;background:#fff}
+.swatchwrap{width:72px;flex:none;text-align:center}
+.swatch{width:64px;height:64px;margin:0 auto;border-radius:4px;border:1px solid #0001}
+.swatchval{margin-top:4px;font-size:16px;font-weight:650}
+.padbody{flex:1;min-width:0}
+.padname{font-size:16px;line-height:1.3}
+.padstatus{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+.badge{font-size:15px;font-weight:800;letter-spacing:.02em}
+.badge.low,.badge.high{color:#d00000}
+.badge.ok{color:#157347}
+.badge.none{color:#666}
+.padtoggle{width:auto;margin:0;padding:0;min-height:44px;background:transparent;color:#111;font-size:16px;font-weight:650;text-decoration:underline}
+.paddetail{margin-top:8px;font-size:14px;line-height:1.45;color:#234}
+.paddetail p{margin:6px 0}
+.note{border-radius:8px;padding:8px;margin:8px 0;font-size:14px;line-height:1.4}
+.note.warn{background:#fff4e5;color:#8a4b08}
+.note.info{background:#eef6ff;color:#18456a}
+.priority{font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#0b3a4a;margin:0 0 4px}
+.step.paused{opacity:.92}
+.scanwarn{margin-top:8px}
+.scanpad{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:10px}
+.scanpad .padrow{margin-top:0}
+.scanadj{display:flex;gap:8px;align-items:center;margin-top:8px}
+.scanadj button{width:48px;margin:0;flex:none;font-size:22px;padding:8px}
+.scanadj input{flex:1;margin:0}
+.scanswatch{width:36px;height:36px;border-radius:6px;border:1px solid #0002;flex:none}
