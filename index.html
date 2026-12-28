@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-title" content="Trip Planner"><meta name="theme-color" content="#171a20">
 <link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="leaflet/leaflet.css"><link rel="stylesheet" href="style.css">
-</head><body><header><div>⚡ Tesla Trip Planner</div><div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a> · <a href="pool/">Pool Care</a> · <a href="usage/">Grok Usage</a></div></header><div class="wrap">
+</head><body><header><div>⚡ Tesla Trip Planner</div><div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a> · <a href="pool/">Pool Care</a> · <a href="usage/">Grok Usage</a><span class="ver">v31</span></div></header><div class="wrap">
 <div class="card" id="tripsc"><b>Saved trips</b> <span id="tcount" class="muted"></span><div id="trips"></div></div>
 <div class="card">
 <div id="editbar" class="editbar" hidden>
@@ -45,8 +45,22 @@
 <label>Departure time (e.g. 10:30 PM or 22:30, blank = now)</label><input id="dep" type="text" inputmode="text" placeholder="now">
 <button id="go">Plan trip</button><div id="msg" class="muted"></div><button type="button" id="save" hidden>💾 Save trip</button></div>
 <div id="map"></div><div id="sum"></div><div id="out"></div>
-<div class="card" id="ratecard"><b>Rate reference</b> <span class="muted">(read-only)</span>
-<div class="muted">Every station with a known rate. Estimates are marked. Confirm the price in the car before charging.</div>
+<div class="card" id="alongcard" hidden>
+<b>Chargers along this route</b>
+<div class="muted">Tesla Superchargers and non-Tesla DC fast chargers within about 8 miles of the planned route. Cheapest first. Saved rates beat reported API prices; network estimates are labeled.</div>
+<div class="filters" id="netfilters">
+<button type="button" class="sm chip on" data-net="all">All networks</button>
+<button type="button" class="sm chip" data-net="tesla">Tesla only</button>
+<button type="button" class="sm chip" data-net="nontesla">Non-Tesla only</button>
+<button type="button" class="sm chip on" data-sort="cheap">Cheapest first</button>
+<button type="button" class="sm chip" data-sort="route">Along route</button>
+</div>
+<div id="alongmsg" class="muted"></div>
+<div id="compare"></div>
+<div id="along"></div>
+</div>
+<div class="card" id="ratecard"><b>Rate reference</b> <span class="muted">(saved rates can be edited)</span>
+<div class="muted">Every station with a known rate, including saved non-Tesla rates. Estimates are marked. Confirm the price in the car before charging.</div>
 <div id="rates"><div class="muted">Loading…</div></div></div>
 <div class="card"><b>Charging history</b> <span class="muted">(from your Tesla app · read-only · all off-peak)</span><div id="hist"></div><div class="muted">The planner uses these rates for 11 PM–8 AM (off-peak).</div></div>
 <div class="card"><b>Saved prices</b> <span id="pcount" class="muted"></span>
@@ -54,7 +68,7 @@
 <button class="sm" id="exp">Export backup (prices + trips)</button><button class="sm" id="impb">Import backup</button><input type="file" id="imp" accept="application/json,.json" hidden>
 <button class="sm ghost" id="ref">Update Supercharger list</button><div id="sinfo" class="muted"></div></div>
 <p class="warn">All prices are estimates you entered, shown with the date entered. Confirm the price in the car or Tesla app before charging.</p>
-<p class="muted">Search © OpenStreetMap / Nominatim · Routing: OSRM demo server · Sites: supercharge.info</p>
+<p class="muted">Search © OpenStreetMap / Nominatim · Routing: OSRM demo server · Tesla sites: supercharge.info · Other chargers: NLR AFDC, Open Charge Map (CC BY 4.0) via ChargeAlong, OpenStreetMap</p>
 </div>
 <dialog id="applydlg"><form id="applyform">
 <b>Apply to saved trips</b>
@@ -65,11 +79,11 @@
 <button type="button" id="applygo">Apply</button>
 <button type="button" class="ghost" id="applycancel">Not now</button>
 </form></dialog>
-<dialog id="dlg"><form method="dialog" id="pf"><b id="pname"></b><div class="muted">Enter the 24-hour rates from the Tesla app ($/kWh). Bands must cover all 24 hours.</div>
+<dialog id="dlg"><form method="dialog" id="pf"><b id="pname"></b><div class="muted">Enter the 24-hour rates from the Tesla app, charger screen, or network app ($/kWh). Bands must cover all 24 hours.</div>
 <div id="bands"></div><button type="button" class="sm" id="addb">+ Add time band</button>
 <div id="perr" class="err"></div>
 <div class="row"><div><button type="button" class="ghost" id="pcancel">Cancel</button></div><div><button type="button" id="psave">Save</button></div></div>
 <button type="button" class="sm" id="pdel" style="background:#dc2626">Delete prices for this station</button></form></dialog>
-<script src="leaflet/leaflet.js"></script><script src="planner.js"></script><script src="app.js"></script>
+<script src="leaflet/leaflet.js"></script><script src="planner.js"></script><script src="chargers.js"></script><script src="app.js"></script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
 </body></html>
