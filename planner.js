@@ -20,13 +20,13 @@ const SPEED_F=1.3; // OSRM demo durations average ~56 mph on I-15; real Tesla tr
 function kwAt(soc,P){return soc<50?P:soc<80?P*(1-.55*(soc-50)/30):P*(.45-.3*(soc-80)/20)}
 const CUM=[0];for(let i=0;i<1000;i++)CUM.push(CUM[i]+0.1/kwAt(i/10+.05,1)); // time per (kWh/%) at P=1, 0.1% steps
 const cumAt=x=>{x=Math.max(0,Math.min(100,x))*10;const i=Math.min(999,Math.floor(x));return CUM[i]+(CUM[i+1]-CUM[i])*(x-i)};
-function chargeHours(kwh,fromPct,toPct,kw){if(kwh<=0||toPct<=fromPct)return 0;const P=Math.min(Math.max(kw||250,150),250)*.85;
+function chargeHours(kwh,fromPct,toPct,kw){if(kwh<=0||toPct<=fromPct)return 0;const P=sitePower(kw);
  return kwh/(toPct-fromPct)*(cumAt(toPct)-cumAt(fromPct))/P+0.05}
 // Known station outside its recorded hours: use its known (cheapest) rate as best estimate, flagged 'outside',
 // instead of the generic unknown estimate, so stations from history still beat unknown ones.
 function rateAt(s,h,pen){const H=Math.floor(((h%24)+24)%24),v=s.price?s.price.hourly[H]:null;if(v!=null)return {rate:v,est:false};if(s.guess&&s.guess[H]!=null)return {rate:s.guess[H],est:true};
  const k=s.price?s.price.hourly.filter(x=>x!=null):[];return k.length?{rate:Math.min(...k),est:false,outside:true}:{rate:pen,est:true}}
-const sitePower=kw=>Math.min(Math.max(kw||250,150),250)*.85;
+const sitePower=kw=>{const p=+kw;if(p>0&&p<150)return Math.max(p,20)*.85;return Math.min(Math.max(p||250,150),250)*.85};
 // Charging time with no plug-in overhead. cap is battery kWh. Matches chargeHours minus 0.05h.
 function pureHours(from,to,kw,cap){if(!(to>from)||!(cap>0))return 0;return (cap/100)*(cumAt(to)-cumAt(from))/sitePower(kw)}
 function socAfter(from,hours,kw,cap){if(!(hours>1e-8))return from;const full=pureHours(from,100,kw,cap);if(hours>=full-1e-8)return 100;
@@ -140,7 +140,7 @@ function bestDeparture(near,o,cur){const sc=r=>r.total_cost+r.stops.filter(s=>s.
 // Charge overrides (o.locks: [{id, target}]). target null = this stop is required but the level is chosen automatically.
 // Optional stops before each locked stop are still optimized. The fast path above is unchanged when locks is empty.
 function lockLevels(MX){const LV=[];for(let l=20;l<=MX;l+=10)LV.push(l);if(!LV.includes(MX))LV.push(MX);for(let l=MX+5;l<100;l+=5)LV.push(l);if(MX<100)LV.push(100);return LV}
-function findSite(near,o,id){const s=near.find(x=>x.id==id);if(s)return s;if(o.pin&&o.pin.site.id==id)return o.pin.site;if(o.finish&&o.finish.site.id==id)return o.finish.site;return null}
+function findSite(near,o,id){const s=near.find(x=>String(x.id)===String(id));if(s)return s;if(o.pin&&String(o.pin.site.id)===String(id))return o.pin.site;if(o.finish&&String(o.finish.site.id)===String(id))return o.finish.site;return null}
 function buildLocks(near,o,fromMile){const raw=[];
  for(const lock of o.locks){const site=findSite(near,o,lock.id);if(!site||site.mile<fromMile-0.25)continue;
   const leave=lock.leaveClock!=null&&lock.leaveClock!==''?+lock.leaveClock:null;
