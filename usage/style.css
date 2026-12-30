@@ -10,3 +10,4 @@ header .ver{flex:none;font-size:11px;line-height:1.2;color:#071018;background:#2
 .stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 20px 40px;text-align:center}
 .mark{width:180px;height:180px;border-radius:40px;display:block;box-shadow:0 12px 40px #0008}
 .open{display:flex;align-items:center;justify-content:center;width:min(100%,360px);min-height:60px;margin-top:28px;padding:16px 20px;border-radius:14px;background:linear-gradient(180deg,#3ad0ff,#1a8fd6);color:#041018;font-size:22px;font-weight:750;text-decoration:none}
+.hint{margin:18px 0 0;max-width:360px;font-size:20px;line-height:1.35;color:var(--ink)}
