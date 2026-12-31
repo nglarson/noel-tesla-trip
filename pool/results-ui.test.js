@@ -16,7 +16,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v22', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v23', 'version');
   assert(await page.locator('#source').inputValue() === 'strip', 'default test source');
   assert(await page.locator('#taadjrow').isHidden(), 'AccuBlue TA toggle hidden for strips');
 
@@ -128,8 +128,33 @@ function assert(cond, msg) {
   assert(await page.locator('#fc').inputValue() === String(after), 'adjusted scan value was not applied');
   assert(await page.locator('#source').inputValue() === 'strip', 'scan should set test source to Test Strip');
 
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.fill('#fc', '3');
+  await page.fill('#ph', '7.4');
+  await page.fill('#ta', '100');
+  await page.fill('#cya', '40');
+  await page.check('#cloudy');
+  const cloudyPlan = await page.locator('#plan').innerText();
+  assert(cloudyPlan.includes('Aluminum Sulfate'), 'cloudy plan missing Aluminum Sulfate');
+  assert(!/\bAlum\b/.test(cloudyPlan), 'cloudy plan still shows standalone Alum: ' + cloudyPlan);
+  await page.evaluate(() => {
+    localStorage.setItem('pool_history', JSON.stringify([
+      {id: 'oldchem', at: new Date().toISOString(), kind: 'chem', chem: {name: 'Aluminum Sulfate (alum)', amount: '5 lb', stepKey: 'alum'}},
+      {id: 'oldalum', at: new Date().toISOString(), readings: {fc: 3, ph: 7.4, ta: 100, cya: 40, th: 250, cloudy: true}, plan: [{n: 1, chemical: 'Alum', amount: '5 lb'}]}
+    ]));
+  });
+  await page.reload({waitUntil: 'domcontentloaded'});
+  const histText = await page.locator('#hist').innerText();
+  const sinceText = await page.locator('#sincelist').innerText();
+  assert(histText.includes('Aluminum Sulfate'), 'history did not rename saved Alum');
+  assert(!/\bAlum\b/.test(histText), 'history still shows standalone Alum: ' + histText);
+  assert(sinceText.includes('Aluminum Sulfate'), 'since list did not rename saved Aluminum Sulfate (alum)');
+  assert(!/\bAlum\b/.test(sinceText), 'since list still shows standalone Alum: ' + sinceText);
+  await page.locator('#plan').screenshot({path: '/opt/cursor/artifacts/pool_aluminum_sulfate_plan.png'});
+
   assert(errors.length === 0, errors.join('\n'));
-  await page.screenshot({path: '/opt/cursor/artifacts/pool_v22_mobile.png', fullPage: true});
+  await page.screenshot({path: '/opt/cursor/artifacts/pool_v23_mobile.png', fullPage: true});
   console.log('RESULTS UI TESTS PASSED');
   await browser.close();
 })().catch(err => {

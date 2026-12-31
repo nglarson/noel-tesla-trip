@@ -312,7 +312,7 @@
       const ready = closeEnough(r, aim) && !taBad && !phBad;
       const step = powderStep({
         key: 'alum', title: ready ? 'Water is cloudy' : 'Water is cloudy — later',
-        chemical: 'Aluminum Sulfate (alum)',
+        chemical: 'Aluminum Sulfate',
         lb: lb, density: DENSITY.alum,
         why: 'Aluminum sulfate grabs fine particles and drops them to the floor so you can vacuum them out.',
         how: 'pH should be about 7.0–7.4. Dissolve the aluminum sulfate in a bucket and pour it evenly around the pool. Start around 5 lb on a 20,000-gallon pool (4–6 lb is normal, up to 8 lb if it is very cloudy).',

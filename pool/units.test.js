@@ -36,6 +36,8 @@ assert(!/\blb\b|\boz\b|\(/.test(boraxSmall.amountMain), 'smaller borax is not cu
 
 const alum = P.build(Object.assign({}, base, {cloudy: true})).steps.find(s => s.key === 'alum');
 assert(alum && /\blb\b/.test(alum.gray), 'alum still shows pounds');
+assert(alum.chemical === 'Aluminum Sulfate', 'cloudy step chemical ' + alum.chemical);
+assert(alum.key === 'alum', 'internal alum key should stay alum');
 
 // History stores amountMain, so the saved line matches the plan.
 assert(sodaLb.amountMain.indexOf('lb') > -1 && sodaCups.amountMain.indexOf('cup') > -1, 'history source uses lb or cups');
