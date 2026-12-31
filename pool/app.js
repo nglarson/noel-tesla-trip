@@ -158,6 +158,11 @@ function renderNotes(plan) {
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 }
+function chemDisplayName(name) {
+  const raw = String(name || '').trim();
+  if (/^(alum|aluminum sulfate(?:\s*\(alum\))?)$/i.test(raw)) return 'Aluminum Sulfate';
+  return raw;
+}
 
 function amountLine(step) {
   let html = esc(step.amountMain || '');
@@ -468,7 +473,7 @@ function addedSince(step) {
   return sinceLastTest().find(item => {
     if (item.kind !== 'chem' || !item.chem) return false;
     if (item.chem.stepKey) return item.chem.stepKey === step.key;
-    return item.chem.name === name && item.chem.amount === amount;
+    return chemDisplayName(item.chem.name) === chemDisplayName(name) && item.chem.amount === amount;
   });
 }
 function pushHistory(item) {
@@ -499,7 +504,7 @@ function bagWord(n) {
 let editingChem = null, editDraft = '';
 function chemEntry(item, when) {
   const amount = item.chem && item.chem.amount || '';
-  const name = item.chem && item.chem.name || '';
+  const name = chemDisplayName(item.chem && item.chem.name || '');
   if (editingChem === item.id) {
     return `<div class="hist"><b>${esc(when)}</b> · Added<br>${esc(name)}<div class="editrow"><input data-editamt value="${esc(editDraft)}" aria-label="Amount"><button type="button" class="sm" data-saveedit="${esc(item.id)}">Save</button><button type="button" class="ghost sm" data-canceledit>Cancel</button></div></div>`;
   }
@@ -680,7 +685,7 @@ function renderHist() {
       return `<div class="hist"><b>${esc(when)}</b> · Shock<br>${esc(s.name)} · ${esc(s.amountText)}<br>${esc(rise)}${extra}${note}<button type="button" class="delbtn" data-del="${esc(item.id)}">${trash} Delete</button></div>`;
     }
     const r = item.readings || {};
-    const doses = (item.plan || []).map(p => `${p.n}. ${esc(p.chemical === 'Alum' ? 'Aluminum Sulfate (alum)' : p.chemical)} ${esc(p.amount)}`).join('<br>');
+    const doses = (item.plan || []).map(p => `${p.n}. ${esc(chemDisplayName(p.chemical))} ${esc(p.amount)}`).join('<br>');
     const via = item.scanned ? ' · scanned' : '';
     const sourceLabel = item.testSource === 'accublue' ? 'Leslie\'s AccuBlue' : item.testSource === 'drop' ? 'Liquid Drop Kit' : 'Test Strip';
     const thumb = item.hasPhoto ? `<button type="button" class="stripthumb" data-photo="${esc(item.id)}" aria-label="View scanned strip"><img alt="Scanned test strip"></button>` : '';
