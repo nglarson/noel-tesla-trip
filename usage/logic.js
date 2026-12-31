@@ -99,6 +99,28 @@
     return parts.days + 'd ' + parts.hours + 'h ' + parts.minutes + 'm';
   }
 
+  function pacificDateKey(ms) {
+    const p = partsInZone(new Date(ms), PT);
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+
+  function formatDaysRemaining(nowMs, targetMs) {
+    const parts = countdownParts(nowMs, targetMs);
+    if (parts.days >= 2) {
+      return {days: parts.days, text: parts.days + ' days remaining', today: false};
+    }
+    if (parts.days === 1) {
+      return {days: 1, text: '1 day remaining', today: false};
+    }
+    const today = pacificDateKey(nowMs) === pacificDateKey(targetMs);
+    return {
+      days: 0,
+      text: 'Less than 1 day remaining',
+      today: today,
+      todayText: today ? 'Resets today' : ''
+    };
+  }
+
   function formatPacific(ms) {
     return new Intl.DateTimeFormat('en-US', {
       timeZone: PT,
@@ -260,6 +282,7 @@
     nextMonthlyResetMs: nextMonthlyResetMs,
     countdownParts: countdownParts,
     formatCountdown: formatCountdown,
+    formatDaysRemaining: formatDaysRemaining,
     formatPacific: formatPacific,
     formatUtc: formatUtc,
     barTone: barTone,

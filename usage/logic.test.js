@@ -23,6 +23,8 @@ assert(iso(lastWeekly) === '2026-12-29T20:48:00.000Z', 'last weekly reset ' + is
 const weeklyCount = L.countdownParts(now, weekly);
 assert(weeklyCount.days === 5 && weeklyCount.hours === 11 && weeklyCount.minutes === 9,
   'weekly countdown ' + JSON.stringify(weeklyCount));
+assert(L.formatDaysRemaining(now, weekly).text === '5 days remaining',
+  'weekly days remaining ' + L.formatDaysRemaining(now, weekly).text);
 
 const monthly = L.nextMonthlyResetMs(now);
 assert(iso(monthly) === '2027-01-01T00:00:00.000Z', 'next monthly reset ' + iso(monthly));
@@ -33,6 +35,22 @@ assert(L.formatPacific(monthly).indexOf('4:00') !== -1, 'monthly PT time ' + L.f
 const monthlyCount = L.countdownParts(now, monthly);
 assert(monthlyCount.days === 0 && monthlyCount.hours === 14 && monthlyCount.minutes === 21,
   'monthly countdown ' + JSON.stringify(monthlyCount));
+const monthlyDays = L.formatDaysRemaining(now, monthly);
+assert(monthlyDays.text === 'Less than 1 day remaining', 'monthly under a day ' + monthlyDays.text);
+assert(monthlyDays.todayText === 'Resets today', 'monthly resets today in Pacific ' + monthlyDays.todayText);
+
+const oneDayWeekly = weekly - (1 * 24 * 60 * 60 * 1000) - (2 * 60 * 60 * 1000);
+assert(L.formatDaysRemaining(oneDayWeekly, weekly).text === '1 day remaining',
+  'singular day ' + L.formatDaysRemaining(oneDayWeekly, weekly).text);
+
+const twoDayWeekly = weekly - (2 * 24 * 60 * 60 * 1000);
+assert(L.formatDaysRemaining(twoDayWeekly, weekly).text === '2 days remaining',
+  'plural days ' + L.formatDaysRemaining(twoDayWeekly, weekly).text);
+
+const weeklySameDay = weekly - (3 * 60 * 60 * 1000);
+const weeklyToday = L.formatDaysRemaining(weeklySameDay, weekly);
+assert(weeklyToday.text === 'Less than 1 day remaining', 'weekly under a day');
+assert(weeklyToday.todayText === 'Resets today', 'weekly resets today');
 
 // After the Jan 1 UTC reset, next monthly is Feb 1 00:00 UTC = Jan 31 4:00 PM PST
 const afterMonthly = Date.UTC(2027, 0, 1, 0, 0, 1);

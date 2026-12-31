@@ -59,6 +59,14 @@
     const weeklyStart = L.lastWeeklyResetMs(now);
     const monthlyStart = Date.UTC(new Date(monthly).getUTCFullYear(), new Date(monthly).getUTCMonth() - 1, 1);
 
+    const weeklyDays = L.formatDaysRemaining(now, weekly);
+    const monthlyDays = L.formatDaysRemaining(now, monthly);
+    $('weeklyDays').textContent = weeklyDays.text;
+    $('monthlyDays').textContent = monthlyDays.text;
+    $('weeklyToday').hidden = !weeklyDays.today;
+    $('weeklyToday').textContent = weeklyDays.todayText || '';
+    $('monthlyToday').hidden = !monthlyDays.today;
+    $('monthlyToday').textContent = monthlyDays.todayText || '';
     $('weeklyCount').textContent = L.formatCountdown(L.countdownParts(now, weekly));
     $('monthlyCount').textContent = L.formatCountdown(L.countdownParts(now, monthly));
     $('weeklyWhen').textContent = 'Resets ' + L.formatPacific(weekly);
