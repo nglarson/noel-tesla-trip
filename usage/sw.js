@@ -1,5 +1,5 @@
-const V = 'usage-v2';
-const SHELL = ['./', './index.html', './app.js', './style.css', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon-180.png'];
+const V = 'usage-v3';
+const SHELL = ['./', './index.html', './app.js', './logic.js', './style.css', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon-180.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)));
   self.skipWaiting();
