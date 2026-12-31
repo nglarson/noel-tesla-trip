@@ -14,8 +14,11 @@ header .ver{flex:none;font-size:14px;line-height:1.2;color:#071018;background:#2
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 14px}
 h2{margin:0 0 12px;font-size:24px}
 .timeline{display:flex;flex-direction:column;gap:16px}
-.rowtop{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
-.rowtop b{font-size:22px}
+.rowline > b{display:block;font-size:22px}
+.daysleft{margin:6px 0 0;font-size:34px;line-height:1.15;font-weight:850;color:#fff}
+.todaynote{margin:4px 0 0;font-size:22px;font-weight:800;color:#ffd24a}
+.rowtop{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:8px}
+.countlabel{font-size:18px;color:var(--muted)}
 .count{font-size:22px;font-weight:800;color:#fff}
 .when,.muted{margin:8px 0 0;color:var(--muted);font-size:18px}
 .bar{background:#1b2940;border-radius:999px;overflow:hidden}
