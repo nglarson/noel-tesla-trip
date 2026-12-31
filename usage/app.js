@@ -36,12 +36,14 @@
 
   function formatWhen(ts) {
     return new Date(ts).toLocaleString('en-US', {
+      timeZone: 'America/Los_Angeles',
       weekday: 'short',
       month: 'short',
       day: 'numeric',
       year: 'numeric',
       hour: 'numeric',
-      minute: '2-digit'
+      minute: '2-digit',
+      timeZoneName: 'short'
     });
   }
 
@@ -60,7 +62,7 @@
     $('weeklyCount').textContent = L.formatCountdown(L.countdownParts(now, weekly));
     $('monthlyCount').textContent = L.formatCountdown(L.countdownParts(now, monthly));
     $('weeklyWhen').textContent = 'Resets ' + L.formatPacific(weekly);
-    $('monthlyWhen').textContent = 'Resets ' + L.formatUtc(monthly) + ' · ' + L.formatPacific(monthly) + ' Pacific';
+    $('monthlyWhen').textContent = 'Resets ' + L.formatUtc(monthly) + ' (' + L.formatPacific(monthly) + ')';
     $('weeklyFill').style.width = (cycleProgress(now, weeklyStart, weekly) * 100) + '%';
     $('monthlyFill').style.width = (cycleProgress(now, monthlyStart, monthly) * 100) + '%';
   }
