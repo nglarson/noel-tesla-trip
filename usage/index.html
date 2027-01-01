@@ -18,10 +18,16 @@
 <header>
   <div>
     <h1>Grok Usage</h1>
-    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v3.2</span></div>
+    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v3.3</span></div>
   </div>
 </header>
 <main class="wrap">
+  <section class="hero" aria-labelledby="leftHead">
+    <p id="leftHead" class="lefthead">—</p>
+    <p id="usedReset" class="usedreset"></p>
+    <p id="updatedLine" class="updatedline"></p>
+  </section>
+
   <a class="open" href="https://grok.com/dashboard/usage" target="_blank" rel="noopener noreferrer">Open Grok Usage</a>
   <p class="hint">Opens in Safari. Sign in if asked.</p>
 
@@ -55,11 +61,10 @@
 
   <section class="card" aria-labelledby="energy-h">
     <h2 id="energy-h">Weekly energy</h2>
-    <p id="autoStatus" class="autostatus">Loading the latest automatic reading…</p>
-    <p id="energyEmpty" class="muted">No current weekly percent yet.</p>
+    <p id="energyEmpty" class="muted" hidden></p>
     <div id="energyUsed" hidden>
-      <p class="bigpct"><span id="energyPct">0</span>% used</p>
-      <div class="battery" id="battery" role="img" aria-label="Weekly energy used">
+      <p class="bigpct"><span id="energyPct">0</span>% left</p>
+      <div class="battery" id="battery" role="img" aria-label="Weekly energy left">
         <div class="segs" id="segs"></div>
         <div class="stack" id="stack" hidden></div>
       </div>
@@ -70,7 +75,7 @@
 
   <section class="card" aria-labelledby="pace-h">
     <h2 id="pace-h">Pace this week</h2>
-    <p id="forecast" class="forecast">A weekly percent from this week is needed to see a pace estimate.</p>
+    <p id="forecast" class="forecast">A weekly reading from this week is needed to see a pace estimate.</p>
   </section>
 
   <section class="card" aria-labelledby="hist-h">
