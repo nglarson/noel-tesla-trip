@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-title" content="EV Trip Planner"><meta name="theme-color" content="#171a20">
 <link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="leaflet/leaflet.css"><link rel="stylesheet" href="style.css">
-</head><body><header><div>⚡ EV Trip Planner</div><div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v37</span></div></header><div class="wrap">
+</head><body><header><div>⚡ EV Trip Planner</div><div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v38</span></div></header><div class="wrap">
 <details class="card" id="tripsc"><summary id="tripsbtn">Saved trips <span id="tcount" class="muted"></span></summary><div id="trips"></div></details>
 <div class="card">
 <div id="editbar" class="editbar" hidden>
@@ -94,5 +94,13 @@
 <div class="row"><div><button type="button" class="ghost" id="pcancel">Cancel</button></div><div><button type="button" id="psave">Save</button></div></div>
 <button type="button" class="sm" id="pdel" style="background:#dc2626">Delete prices for this station</button></form></dialog>
 <script src="leaflet/leaflet.js"></script><script src="planner.js"></script><script src="chargers.js"></script><script src="app.js"></script>
-<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+<script>
+if('serviceWorker' in navigator){
+ let refreshing=false;
+ if(navigator.serviceWorker.controller){
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(refreshing)return;refreshing=true;location.reload()});
+ }
+ navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(()=>{});
+}
+</script>
 </body></html>
