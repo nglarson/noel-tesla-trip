@@ -35,10 +35,16 @@ dialog{border:0;border-radius:14px;width:min(96vw,480px);padding:14px;box-sizing
 .tm{color:#1d4ed8;background:#dbeafe;border-radius:4px;padding:0 4px;white-space:nowrap}.tip.big{font-size:15px;margin:0 0 8px}
 
 label.chk{display:flex;align-items:center;gap:8px;margin-top:10px}label.chk input{width:auto;margin:0}
+#nontesla{width:22px;height:22px;flex:none}
+label.chk:has(#nontesla){font-size:16px;color:#111;font-weight:600}
 
 .nav{margin:6px 0;display:flex;gap:10px;align-items:center}.nav a.car{background:#3e6ae1;color:#fff;padding:6px 12px;border-radius:8px;text-decoration:none;font-weight:600}.nav a.gm{font-size:.85em;color:#3e6ae1}.hint{margin:6px 4px}
 
-.trip{border-top:1px solid #333;padding:8px 0}.trip:first-child{border-top:0}.trip .sm{margin-right:6px}.sm.del{background:#dc2626}#save{margin-top:8px;background:#16a34a}
+#tripsc summary{cursor:pointer;font-size:16px;font-weight:700;min-height:44px;display:flex;align-items:center}
+#tripsc[open] summary{margin-bottom:6px}
+#dep{min-height:44px;max-width:100%}
+#startsug{margin-top:8px}
+.trip{border-top:1px solid #eee;padding:8px 0}.trip:first-child{border-top:0}.trip .sm{margin-right:6px}.sm.del{background:#dc2626}#save{margin-top:8px;background:#16a34a}
 .trip.on{background:#f0fdf4;border-radius:8px;padding:8px}
 .tacts{display:flex;gap:8px;margin-top:8px}.tacts button{flex:1;margin:0;padding:12px 10px;font-size:16px}
 .editbar{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;margin-bottom:8px;scroll-margin-top:12px}
