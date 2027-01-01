@@ -46,10 +46,17 @@ label.chk:has(#nontesla){font-size:16px;color:#111;font-weight:600}
 
 .nav{margin:6px 0;display:flex;gap:10px;align-items:center}.nav a.car{background:#3e6ae1;color:#fff;padding:6px 12px;border-radius:8px;text-decoration:none;font-weight:600}.nav a.gm{font-size:.85em;color:#3e6ae1}.hint{margin:6px 4px}
 
-#tripsbtn{display:flex;align-items:center;gap:6px;width:100%;margin:0;background:transparent;color:#3e6ae1;font-size:16px;font-weight:700;min-height:44px;padding:0;text-align:left}
-#tripsbtn .chev{width:1em;flex:none}
-#tripsword{margin-left:auto;font-weight:600;font-size:14px}
-#tripsfold{margin-top:8px}
+#tripsbtn,#savedstbtn{display:flex;align-items:center;gap:6px;width:100%;margin:0;background:transparent;color:#3e6ae1;font-size:16px;font-weight:700;min-height:44px;padding:0;text-align:left}
+#tripsbtn .chev,#savedstbtn .chev{width:1em;flex:none}
+#tripsword,#savedstword{margin-left:auto;font-weight:600;font-size:14px}
+#tripsfold,#savedstfold{margin-top:8px}
+button.savebtn{background:#f59e0b;color:#111;min-height:44px}
+button.savebtn.cheap{background:#b45309;color:#fff;font-weight:700;width:100%;margin-top:8px}
+.badge.savedflag{background:#fef3c7;color:#92400e}
+.savedst{border-top:1px solid #eee;padding:8px 0}.savedst:first-child{border-top:0}
+.savedst .tacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.savedst .tacts button,.savedst .tacts a{flex:1;margin:0;padding:12px 10px;font-size:16px;text-align:center;text-decoration:none;border-radius:8px;min-height:44px;box-sizing:border-box}
+.savedst .tacts a{background:#3e6ae1;color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center}
 #dep{min-height:44px;max-width:100%}
 #startsug{margin-top:8px}
 .trip{border-top:1px solid #eee;padding:8px 0}.trip:first-child{border-top:0}.trip .sm{margin-right:6px}.sm.del{background:#dc2626}#save{margin-top:8px;background:#16a34a}
