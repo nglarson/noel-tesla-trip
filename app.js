@@ -314,7 +314,7 @@ function hav(a,b){const R=Math.PI/180,la1=a[0]*R,la2=b[0]*R,h=Math.sin((la2-la1)
 async function osrmRoute(stops){const res=await fetch(`https://router.project-osrm.org/route/v1/driving/${stops.map(p=>p.lon+','+p.lat).join(';')}?overview=full&geometries=geojson`);
  if(!res.ok)throw 'Routing failed ('+res.status+')';const rt=(await res.json()).routes[0];if(!rt)throw 'No route found';
  const coords=rt.geometry.coordinates.map(c=>[c[1],c[0]]),total=rt.distance/1609.34,speed=total/(rt.duration/3600)*Planner.SPEED_F;
- return {coords,total,speed,duration:rt.duration}}
+ return {coords,total,speed,duration:rt.duration,legs:(rt.legs||[]).map(l=>l.distance/1609.34)}}
 function traceRoute(coords){const pts=[],cum=[];let d=0;coords.forEach((c,i)=>{if(i)d+=hav(coords[i-1],c);if(!pts.length||d-cum[cum.length-1]>=.5||i==coords.length-1){pts.push(c);cum.push(d)}});return {pts,cum}}
 function snapRoute(pts,cum,lat,lon,after){const k=Math.cos(lat*Math.PI/180);let bi=-1,bd=1e18,pass=-1,passD=1e18,seen=false;
  for(let i=0;i<pts.length;i++){const q=pts[i];if(after!=null&&cum[i]+0.4<after)continue;const d=hav(q,[lat,lon]),v=(q[0]-lat)**2+((q[1]-lon)*k)**2;if(v<bd){bd=v;bi=i}
@@ -324,6 +324,14 @@ function snapRoute(pts,cum,lat,lon,after){const k=Math.cos(lat*Math.PI/180);let 
  return {i:bi,off:hav(pts[bi],[lat,lon]),cum:cum[bi]}}
 function snapVias(pts,cum,vias){let after=0;return (vias||[]).map(v=>{const pr=snapRoute(pts,cum,v.lat,v.lon,after),mile=+(pr.cum+pr.off).toFixed(1);after=Math.max(after+0.5,mile);
  return {name:v.name,lat:v.lat,lon:v.lon,dwell:+v.dwell||0,chargeHere:!!v.chargeHere,chargeTo:v.chargeTo!=null?+v.chargeTo:null,mile,off:+pr.off.toFixed(1)}})}
+function sameStop(a,b){if(!a||!b)return false;if(isHomePlace(a)&&isHomePlace(b))return true;return isFinite(+a.lat)&&isFinite(+b.lat)&&hav([+a.lat,+a.lon],[+b.lat,+b.lon])<0.15}
+function dropTrailingDest(vias,dest){const out=(vias||[]).slice();while(out.length&&sameStop(out[out.length-1],dest))out.pop();return out}
+function markVias(pts,cum,vias,hopMiles){const snapped=snapVias(pts,cum,vias);
+ if(hopMiles&&hopMiles.length===(vias||[]).length+1){let acc=0;return snapped.map((v,i)=>{acc+=hopMiles[i];return {...v,mile:+acc.toFixed(1)}})}
+ let prev=0;return snapped.map(v=>{let mile=+v.mile;if(!(mile>prev+0.2))mile=prev+0.3;prev=mile;return {...v,mile:+mile.toFixed(1)}})}
+function routeViaPins(start,vias,pins,dest){const seq=[];let pi=0;const ordered=(pins||[]).slice().sort((a,b)=>a.along-b.along);
+ for(const via of vias){while(pi<ordered.length&&ordered[pi].along<=via.mile+0.2)seq.push(ordered[pi++]);seq.push(via)}
+ while(pi<ordered.length)seq.push(ordered[pi++]);return [start,...seq,dest]}
 function shortPlace(n){if(isHomePlace(n)||isHomePlace({name:n}))return HOME_LABEL;const parts=String(n||'Stop').split(',').map(s=>s.trim()).filter(Boolean);if(parts.length>1&&/^\d/.test(parts[0]))return parts[1];return parts[0]||'Stop'}
 function clampSoc(n){return Math.max(0,Math.min(100,n))}
 function buildLegs(ctx,R){const marks=[{name:ctx.start&&ctx.start.name||'Start',mile:0,dwell:0}].concat(ctx.vias||[]).concat([{name:ctx.dest&&ctx.dest.name||'Destination',mile:ctx.total,dwell:0}]);
@@ -340,7 +348,8 @@ function buildLegs(ctx,R){const marks=[{name:ctx.start&&ctx.start.name||'Start',
   t+=+end.dwell||0}
  return legs}
 function legsHtml(legs){if(!legs||!legs.length)return '';
- return `<div class="card"><b>Legs</b>${legs.map(l=>`<div class="leg"><b>${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))}</b><br>${l.miles} mi · ~${l.drive_h} h driving<br>Arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?`<br>Leave at ~${l.depart_pct}%${l.chargeHere&&l.depart_pct>l.arrive_pct?' after charging here':''}`:''}${l.dwell?`<br>Stay ${+l.dwell} h, then continue`:''}${l.charges.length?l.charges.map(c=>`<div class="muted">Charge at ${esc(c.name)} · arrive ${ft(c.eta_abs!=null?c.eta_abs:c.eta)} · $${(+c.cost).toFixed(2)}</div>`).join(''):'<div class="muted">No charging stop needed on this leg.</div>'}</div>`).join('')}</div>`}
+ const timeline=legs.length?`<div class="muted">Trip order</div><div class="timeline">${legs.map((l,i)=>`<div>${i+1}. ${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))} · arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?` · leave ~${l.depart_pct}%`:''}</div>`).join('')}</div>`:'';
+ return `<div class="card"><b>Legs</b>${timeline}${legs.map(l=>`<div class="leg"><b>${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))}</b><br>${l.miles} mi · ~${l.drive_h} h driving<br>Arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?`<br>Leave at ~${l.depart_pct}%${l.chargeHere&&l.depart_pct>l.arrive_pct?' after charging here':''}`:''}${l.dwell?`<br>Stay ${+l.dwell} h, then continue`:''}${l.charges.length?l.charges.map(c=>`<div class="muted">Charge at ${esc(c.name)} · arrive ${ft(c.eta_abs!=null?c.eta_abs:c.eta)} · $${(+c.cost).toFixed(2)}</div>`).join(''):'<div class="muted">No charging stop needed on this leg.</div>'}</div>`).join('')}</div>`}
 async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm=+p.kwh_per_mile||.3,buf=+p.buffer,chg=+p.charge_to,max=+p.max_charge||90;
  const bad=[];const num=(v,lo,hi,nm)=>{if(!isFinite(v)||v<lo||v>hi)bad.push(`${nm} must be ${lo}–${hi}`)};
  num(rng,50,600,'Range at 100%');num(batt,1,100,'Battery now %');num(kpm,0.1,1,'kWh / mile');num(buf,0,50,'Min. battery at each stop %');num(chg,20,100,'Charge to %');
@@ -349,7 +358,7 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
  if(buf>=batt)return {error:`Min. battery at each stop (${buf}%) is at or above your current battery (${batt}%). Try 10–20%. To charge at your destination, use the Finish at a Supercharger option.`,sites:[]};
  const parsed=parseDepart(p.depart_hour);if(!parsed)return {error:'Start date and time not understood. Pick a date and time, or leave it blank for now.',sites:[]};
  const dep=parsed.hour;tripStart=parsed.date;
- const vias=(p.vias||[]).filter(v=>v&&v.lat!=null&&v.lon!=null);
+ const vias=dropTrailingDest((p.vias||[]).filter(v=>v&&v.lat!=null&&v.lon!=null),b);
  const direct=await osrmRoute([a,...vias,b]);
  const wants=[];
  const addWant=(p0,role)=>{if(!p0||p0.id==null)return;const raw=SITES.find(s=>sameId(s[0],p0.id));
@@ -374,10 +383,9 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
    ordered=ordered.concat(mids.filter(m=>(!first||m.along>=first.along-1)&&(!last||m.along<=last.along+1)).sort((x,y)=>x.along-y.along));
    if(last&&(!ordered.length||ordered[ordered.length-1].id!=last.id))ordered.push(last)}
   const seen=new Set();ordered=ordered.filter(w=>seen.has(w.id)?false:(seen.add(w.id),true));
-  let via;try{const tr0=traceRoute(direct.coords),marks=snapVias(tr0.pts,tr0.cum,vias).map(v=>({...v,along:v.mile,via:true}));
+  let via;try{const tr0=traceRoute(direct.coords),marks=markVias(tr0.pts,tr0.cum,vias,direct.legs).map(v=>({...v,along:v.mile,via:true}));
    const pins=ordered.map(w=>({...w,via:false}));
-   const seq=marks.concat(pins).sort((x,y)=>x.along-y.along);
-   via=await osrmRoute([a,...seq,b])}catch(e){return {route:direct.coords,sites:[],error:`Couldn't route through ${ordered.map(w=>w.name.split(',')[0]).join(', ')} (${e}). Clear a pinned stop and try again.`}}
+   via=await osrmRoute(routeViaPins(a,marks,pins,b))}catch(e){return {route:direct.coords,sites:[],error:`Couldn't route through ${ordered.map(w=>w.name.split(',')[0]).join(', ')} (${e}). Clear a pinned stop and try again.`}}
   const extra=via.total-direct.total,allow=70+Math.max(0,ordered.length-1)*25;
   if(extra>allow)return {route:direct.coords,sites:[],total_miles:+direct.total.toFixed(1),error:`Going through ${ordered.map(w=>w.name.split(',')[0]).join(', ')} adds about ${Math.round(extra)} miles versus the direct route, so ${ordered.length>1?'those stops were':'it was'} not used.`};
   route=via}
@@ -418,7 +426,7 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
  if(firstW){const c=takeCharge(firstW.id);locks.push({id:firstW.id,first:true,forced:true,target:c.leaveClock!=null?undefined:c.target,leaveClock:c.leaveClock})}
  for(const w of ordered){if(w.role!=='mid')continue;const c=takeCharge(w.id);locks.push({id:w.id,forced:true,target:c.leaveClock!=null?undefined:c.target,leaveClock:c.leaveClock})}
  for(const l of chargeLocks){if(used.has(String(l.id)))continue;if(firstW){const fs=near.find(s=>s.id==firstW.id),st=near.find(s=>s.id==l.id);if(fs&&st&&st.mile<fs.mile-0.5)continue}locks.push(l)}
- const viaMarks=snapVias(pts,cum,vias);
+ const viaMarks=markVias(pts,cum,vias,route.legs&&route.legs.length===vias.length+1?route.legs:null);
  const o={total,speed,rng,batt,kpm,buf,chg,max,dep,finish,pin,vias:viaMarks};if(locks.length)o.locks=locks;
  const R=Planner.optimize(near,o),base={route:coords,sites:near,total_miles:+total.toFixed(1),drive_hours:+(r.duration/3600/Planner.SPEED_F).toFixed(1),dep};
  if(R.error)return {...base,error:R.error};tagOverrides(R.stops);
