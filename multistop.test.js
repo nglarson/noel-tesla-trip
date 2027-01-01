@@ -15,7 +15,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v40', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v41', 'version');
   assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
   assert(await page.locator('header a[href="usage/"]').count() === 0, 'Grok Usage link removed');
   assert(await page.locator('#addvia').count() === 1, 'add stop button');

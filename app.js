@@ -809,9 +809,16 @@ function renderTrips(){const t=loadTrips(),el=$('trips');$('tcount').textContent
   const vias=(x.inputs&&x.inputs.via_stops||[]).map(s=>(s.text||s.name||'').split(',')[0].trim()).filter(Boolean);
   const ideal=s.ideal_leave?`<br>Ideal start: ${esc(s.ideal_leave)}${s.ideal_cost!=null?' · est. $'+(+s.ideal_cost).toFixed(2):''}`:'';
   return `<div class="trip${x.id===editingId?' on':''}${(x.id===flashId||flashSet.has(x.id))?' flashrow':''}" data-trip="${x.id}"><b>${esc(x.name)}</b><div class="muted">${badge}${from||to?esc([from||'Start',...vias,to||'Destination'].join(' → '))+'<br>':''}${s.leave?'Leave '+esc(s.leave)+' · ':''}${s.total!=null?'est. $'+(+s.total).toFixed(2)+' · ':''}${(s.stops||[]).length} stop(s)${(s.stops||[]).length?': '+esc(s.stops.map(n=>n.split(',')[0]).join(' → ')):''}${first?`<br>First stop: ${esc(first)}`:''}${pin?`<br>Last stop: ${esc(pin)}`:''}${ideal}<br>${esc(formatWhen(s.saved))}</div>
-  <div class="tacts"><button type="button" class="sm" data-t="edit" data-tid="${x.id}">Edit</button><button type="button" class="sm del" data-t="del" data-tid="${x.id}">Delete</button></div></div>`}).join('')}
+  <div class="tacts"><button type="button" class="usenew" data-t="use" data-tid="${x.id}">Use for new trip</button><button type="button" class="sm" data-t="edit" data-tid="${x.id}">Edit</button><button type="button" class="sm del" data-t="del" data-tid="${x.id}">Delete</button></div></div>`}).join('')}
+function useTripForNew(id){const x=fillTrip(id);if(!x)return;
+ editingId=null;$('editbar').hidden=true;if($('dep'))$('dep').value='';
+ last=null;planKey=null;$('save').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';
+ setTripsFolded(true);renderTrips();
+ showMsg('Copied into a new trip. Pick a start date and time, then Plan trip. Saving creates a new trip and leaves the original unchanged.',false);
+ const form=$('s');if(form&&form.scrollIntoView)form.scrollIntoView({block:'start'})}
 $('trips').addEventListener('click',e=>{const b=e.target.closest('button[data-tid]');if(!b)return;const id=b.dataset.tid,x=loadTrips().find(y=>y.id==id);if(!x)return;
- if(b.dataset.t=='edit')startEdit(id);
+ if(b.dataset.t=='use')useTripForNew(id);
+ else if(b.dataset.t=='edit')startEdit(id);
  else if(b.dataset.t=='del'){if(confirm(`Delete saved trip "${x.name}"?`)){deleteTrip(id);if(editingId==id)stopEdit()}}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;
  if(b.dataset.act==='save')saveChanges();else if(b.dataset.act==='saveas')saveAsNew();else if(b.dataset.act==='cancel')stopEdit()});
