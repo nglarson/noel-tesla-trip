@@ -43,15 +43,8 @@ h2{margin:0 0 12px;font-size:24px}
 .swatch.build{background:var(--build)}
 .extra{margin:14px 0 0;padding:12px 14px;border-radius:12px;background:#4a1518;color:#ffd6d6;font-size:22px;font-weight:800}
 .forecast{margin:0;font-size:22px;line-height:1.4}
-label{display:block;margin:12px 0 6px;font-size:20px;font-weight:700}
-input{width:100%;min-height:56px;border-radius:12px;border:2px solid #4d678c;background:#0b1322;color:#fff;font-size:24px;padding:10px 12px}
-.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-button{display:block;width:100%;min-height:60px;margin-top:16px;border:0;border-radius:14px;background:#2bbcff;color:#041018;font-size:22px;font-weight:800}
-button.del{width:auto;min-height:48px;margin:10px 0 0;padding:8px 16px;background:#ff5d5d;color:#1a0505;font-size:18px}
-.warn{color:#ffd24a;font-size:18px}
+.autostatus{margin:0 0 14px;font-size:20px;font-weight:700;color:#fff}
+.autostatus.stale{color:#ffd24a}
 .hist{border-top:1px solid var(--line);padding:12px 0}
 .hist:first-child{border-top:0;padding-top:0}
 .hist b{font-size:20px}
-.guide summary{font-size:22px;font-weight:800;cursor:pointer}
-.guide p{font-size:20px}
-.guide a{color:#9ad8ff;word-break:break-all}

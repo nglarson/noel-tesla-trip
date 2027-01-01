@@ -94,7 +94,7 @@ const one = L.forecast(oneEntry, now);
 assert(one.kind === 'ok', 'one-entry kind ' + one.kind + ' ' + one.text);
 assert(one.basis === 'cycle-start', 'one-entry uses cycle start');
 assert(one.projected > 20 && one.projected < 100, 'one-entry projection ' + one.projected);
-assert(/estimate from the numbers you typed/.test(one.text), 'estimate note');
+assert(/estimate from the saved numbers/.test(one.text), 'estimate note');
 assert(/You're fine/.test(one.text), 'fine line ' + one.text);
 
 const twoEntries = [
@@ -119,5 +119,26 @@ assert(none.kind === 'none', 'ignore previous cycle');
 
 const tooSoon = L.forecast([{ts: cycleStart + 10 * 60 * 1000, weeklyPct: 5}], cycleStart + 20 * 60 * 1000);
 assert(tooSoon.kind === 'too-soon', 'too soon ' + tooSoon.kind);
+
+const seed = {
+  updatedAt: '2026-12-31T17:35:00-08:00',
+  weeklyPercentUsed: 19.5,
+  grokBotPercent: null,
+  grokBuildPercent: null,
+  additionalUsageThisMonthUsd: null,
+  additionalCreditsLeftUsd: 0,
+  plan: 'Premium',
+  history: [{at: '2026-12-31T17:35:00-08:00', weeklyPercentUsed: 19.5}]
+};
+const seedTs = L.parseTimeMs(seed.updatedAt);
+assert(iso(seedTs) === '2027-01-01T01:35:00.000Z', 'seed timestamp ' + iso(seedTs));
+assert(L.formatUpdatedAutomatically(seedTs) === 'Updated automatically Dec 31, 5:35 PM',
+  'updated line ' + L.formatUpdatedAutomatically(seedTs));
+assert(!L.isStaleWeeklyReading(seedTs, Date.UTC(2027, 0, 1, 1, 42, 0)), 'seed is current this week');
+assert(L.isStaleWeeklyReading(seedTs, Date.UTC(2027, 0, 5, 20, 49, 0)), 'seed stale after next reset');
+const auto = L.currentAutoEntry(seed);
+assert(auto.weeklyPct === 19.5 && auto.creditsLeftUsd === 0 && auto.plan === 'Premium', 'current auto entry');
+assert(L.autoHistoryEntries(seed).length === 1, 'auto history');
+assert(L.newestEntry([{ts: 1}, {ts: 3}, {ts: 2}]).ts === 3, 'newest entry');
 
 console.log('usage logic tests passed');

@@ -18,7 +18,7 @@
 <header>
   <div>
     <h1>Grok Usage</h1>
-    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v3.1</span></div>
+    <div class="by">Powered by <a href="https://pages.github.com" target="_blank" rel="noopener">GitHub</a><span class="ver">v3.2</span></div>
   </div>
 </header>
 <main class="wrap">
@@ -55,7 +55,8 @@
 
   <section class="card" aria-labelledby="energy-h">
     <h2 id="energy-h">Weekly energy</h2>
-    <p id="energyEmpty" class="muted">Enter this week's percent after you look at the usage page.</p>
+    <p id="autoStatus" class="autostatus">Loading the latest automatic reading…</p>
+    <p id="energyEmpty" class="muted">No current weekly percent yet.</p>
     <div id="energyUsed" hidden>
       <p class="bigpct"><span id="energyPct">0</span>% used</p>
       <div class="battery" id="battery" role="img" aria-label="Weekly energy used">
@@ -69,45 +70,13 @@
 
   <section class="card" aria-labelledby="pace-h">
     <h2 id="pace-h">Pace this week</h2>
-    <p id="forecast" class="forecast">Enter this week's weekly percent to see a pace estimate.</p>
-  </section>
-
-  <section class="card" aria-labelledby="entry-h">
-    <h2 id="entry-h">Enter numbers from the usage page</h2>
-    <p id="lastEntered" class="muted">No numbers saved yet.</p>
-    <form id="entryForm">
-      <label for="weeklyPct">Weekly % used</label>
-      <input id="weeklyPct" name="weeklyPct" type="number" inputmode="decimal" min="0" max="100" step="0.1" placeholder="0 to 100">
-      <p class="muted">Optional split, if the page shows it:</p>
-      <div class="split">
-        <div>
-          <label for="botPct">Grok Bot %</label>
-          <input id="botPct" name="botPct" type="number" inputmode="decimal" min="0" max="100" step="0.1">
-        </div>
-        <div>
-          <label for="buildPct">Grok Build %</label>
-          <input id="buildPct" name="buildPct" type="number" inputmode="decimal" min="0" max="100" step="0.1">
-        </div>
-      </div>
-      <label for="extraUsd">Additional usage this month ($)</label>
-      <input id="extraUsd" name="extraUsd" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">
-      <p id="formMsg" class="warn" hidden></p>
-      <button type="submit">Save these numbers</button>
-    </form>
+    <p id="forecast" class="forecast">A weekly percent from this week is needed to see a pace estimate.</p>
   </section>
 
   <section class="card" aria-labelledby="hist-h">
     <h2 id="hist-h">Saved history</h2>
     <div id="history"></div>
   </section>
-
-  <details class="card guide">
-    <summary>What the usage page means</summary>
-    <p><b>Weekly included usage</b> is the usage that comes with the Premium subscription. It is shared across Grok apps, including Grok Bot and Grok Build, and it resets weekly.</p>
-    <p><b>Additional usage</b> is usage beyond what the plan includes. It is counted separately each month.</p>
-    <p><b>Credit balance</b> is the credit grant shown on that page.</p>
-    <p>For questions about a specific charge, contact Grok support: <a href="https://grok.com/help?contact=1" target="_blank" rel="noopener noreferrer">https://grok.com/help?contact=1</a></p>
-  </details>
 </main>
 <script src="logic.js"></script>
 <script src="app.js"></script>
