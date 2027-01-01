@@ -468,7 +468,7 @@ async function go(){showMsg('Planning…',false);$('save').hidden=true;$('out').
  if($('last').value.trim()&&!(pinSel&&$('last').value===pinSel.name)){showMsg('Pick a last stop from the list, or clear the search box.',true);return}
  if(!SITES.length)await loadSites();const s=await resolve('s'),vias=await resolveVias(),d=await resolve('d');lastPick={s,d,vias};
  const r=await plan(planArgs({start:s,dest:d,vias}));
- if(r.error){renderPlan(r);if(r.route)searchAlongRoute(r);return}last=r;planKey=formKey();showMsg('',false);renderPlan(r);document.title='Tesla Trip Planner – done';searchAlongRoute(r)}catch(e){showMsg('Error: '+e,true)}}
+ if(r.error){renderPlan(r);if(r.route)searchAlongRoute(r);return}last=r;planKey=formKey();showMsg('',false);renderPlan(r);document.title='Electric Car Trip Planner – done';searchAlongRoute(r)}catch(e){showMsg('Error: '+e,true)}}
 $('go').onclick=go;
 if($('netfilters'))$('netfilters').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.net){netMode=b.dataset.net;[...$('netfilters').querySelectorAll('[data-net]')].forEach(x=>x.classList.toggle('on',x.dataset.net===netMode));renderAlong()}
@@ -631,7 +631,7 @@ $('psave').onclick=()=>{const h=Array(24).fill(null);let err='';
  const p=loadPrices();p[cur.id]={name:cur.name,hourly:h,entered:new Date().toISOString().slice(0,10),source:'manual (Tesla app/car)'};savePrices(p);$('dlg').close();if(last)go()};
 $('pdel').onclick=()=>{const p=loadPrices();delete p[cur.id];savePrices(p);$('dlg').close();if(last)go()};
 // ---- backup
-$('exp').onclick=()=>{const b=new Blob([JSON.stringify({app:'Tesla Trip Planner',exported:new Date().toISOString(),prices:loadPrices(),trips:loadTrips()},null,1)],{type:'application/json'});
+$('exp').onclick=()=>{const b=new Blob([JSON.stringify({app:'Electric Car Trip Planner',exported:new Date().toISOString(),prices:loadPrices(),trips:loadTrips()},null,1)],{type:'application/json'});
  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`tesla-backup-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
 $('impb').onclick=()=>$('imp').click();
 $('imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text()),inc=j.prices||(j.app?{}:j);let n=0;const p=loadPrices();
