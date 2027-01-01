@@ -15,8 +15,8 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v39', 'version');
-  assert(await page.locator('#tripsc').evaluate(el => !el.open), 'saved trips collapsed');
+  assert((await page.locator('header .ver').innerText()) === 'v40', 'version');
+  assert(await page.locator('#trips').isHidden(), 'saved trips collapsed');
   assert(await page.locator('#dep').getAttribute('type') === 'datetime-local', 'start date time picker');
   assert(await page.locator('#nontesla').count() === 1, 'non-tesla toggle');
   assert(!(await page.locator('#nontesla').isChecked()), 'non-tesla off by default');
@@ -96,7 +96,7 @@ function assert(cond, msg) {
   await page.waitForFunction(() => /Baker non-Tesla/.test(document.getElementById('trips').innerText || ''), {timeout: 5000});
   await page.reload({waitUntil: 'domcontentloaded'});
   assert(await page.locator('#nontesla').isChecked(), 'non-tesla remembered on the phone');
-  await page.locator('#tripsc').evaluate(el => { el.open = true; });
+  await page.click('#tripsbtn');
   await page.click('#trips button[data-t="edit"]');
   assert(await page.locator('#nontesla').isChecked(), 'saved trip restored non-tesla toggle');
 

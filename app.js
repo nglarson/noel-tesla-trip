@@ -754,7 +754,7 @@ function saveTrip(name){name=(name||'').trim()||defName();const t=loadTrips();co
 function deleteTrip(id){const t=loadTrips().filter(x=>x.id!=id);saveTrips(t)}
 function fillTrip(id){const x=loadTrips().find(y=>y.id==id);if(!x)return null;const v=x.inputs||{};
  carLock=true;FIELDS.forEach(k=>{if(v[k]!=null)$(k).value=k==='dep'?depForSave(v[k]):(k==='s'||k==='d'?homeLabel({name:v[k],lat:x.geo&&x.geo[k]&&x.geo[k].lat,lon:x.geo&&x.geo[k]&&x.geo[k].lon})||v[k]:v[k])});CHK.forEach(k=>{$(k).checked=!!v[k]});finUI();carLock=false;
- if($('tripsc'))$('tripsc').open=true;
+ setTripsFolded(true);
  ['s','d'].forEach(k=>{$(k+'s').innerHTML='';const g=x.geo&&x.geo[k];if(g)pick[k]={...g,name:homeLabel(g)||g.name,q:$(k).value};else delete pick[k]});
  syncNonTesla(!!v.all_networks,true);
  if($('round'))$('round').checked=!!v.round_trip;
@@ -776,7 +776,7 @@ function stopEdit(){editingId=null;$('editbar').hidden=true;writeCar(savedCar())
 let flashId=null,flashWord='',flashSet=new Set();
 function formatWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(+d))return String(iso).slice(0,16).replace('T',' ');
  return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
-function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;ensureMap();layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;if($('dep'))$('dep').value='';freshStart();scheduleIdeal(400);renderTrips();if($('tripsc'))$('tripsc').open=true;
+function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;ensureMap();layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;if($('dep'))$('dep').value='';freshStart();scheduleIdeal(400);renderTrips();setTripsFolded(true);
  const sc=$('tripsc');if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'})}
 async function persistStops(){syncViaFromDom();if(!viaStops.length)return;await resolveVias();
  const places=loadPlaces();let ch=false;viaStops.forEach(v=>{if(!v.label)return;const loc=pick[viaKey(v.id)];if(!loc)return;
@@ -790,6 +790,17 @@ async function saveChanges(){if(!editingId)return;const t=loadTrips(),i=t.findIn
 async function saveAsNew(){const base=($('tname').value||'').trim()||defName(),orig=editingId&&loadTrips().find(x=>x.id==editingId);
  try{await persistStops()}catch(e){showMsg(String(e),true);return}
  const n=prompt('Name the new trip',orig&&orig.name===base?base+' copy':base);if(n===null)return;const rec=saveTrip(n);collapseAfterSave(rec.id,'Saved')}
+const FOLDKEY='ttp_trips_folded';
+function tripsAreFolded(){return LS.get(FOLDKEY,true)!==false}
+function setTripsFolded(folded,persist){folded=!!folded;
+ if($('trips'))$('trips').hidden=folded;
+ if($('tripsfold'))$('tripsfold').hidden=folded;
+ if($('tripsbtn')){$('tripsbtn').setAttribute('aria-expanded',folded?'false':'true');
+  const chev=$('tripsbtn').querySelector('.chev');if(chev)chev.textContent=folded?'▸':'▾';
+  if($('tripsword'))$('tripsword').textContent=folded?'Show':'Hide'}
+ if(persist!==false)LS.set(FOLDKEY,folded)}
+if($('tripsbtn'))$('tripsbtn').onclick=()=>setTripsFolded(!tripsAreFolded());
+if($('tripsfold'))$('tripsfold').onclick=()=>setTripsFolded(true);
 function renderTrips(){const t=loadTrips(),el=$('trips');$('tcount').textContent=t.length?`(${t.length})`:'';
  if(!t.length){el.innerHTML='<div class="muted">No saved trips yet. Plan a trip, then tap Save trip.</div>';return}
  el.innerHTML=t.map(x=>{const s=x.summary||{};const pin=x.inputs&&x.inputs.last_stop&&x.inputs.last_stop.name;const first=x.inputs&&x.inputs.first_stop&&x.inputs.first_stop.name;
@@ -872,7 +883,7 @@ migrateHomeLabels();
 renderPlaces();if(!P.get('s'))freshStart();
 if($('s')&&isHomePlace($('s').value))$('s').value=HOME_LABEL;
 if($('d')&&isHomePlace($('d').value))$('d').value=HOME_LABEL;
-renderTrips();
+renderTrips();setTripsFolded(tripsAreFolded(),false);
 let clickAudio=null;
 function pressTarget(el){return el&&el.closest&&el.closest('button, summary, label.chk')}
 function playClick(){try{
@@ -880,8 +891,8 @@ function playClick(){try{
  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
  clickAudio=clickAudio||new AC();if(clickAudio.state==='suspended')clickAudio.resume();
  const t=clickAudio.currentTime,osc=clickAudio.createOscillator(),gain=clickAudio.createGain();
- osc.type='sine';osc.frequency.setValueAtTime(740,t);gain.gain.setValueAtTime(0.035,t);gain.gain.exponentialRampToValueAtTime(0.0001,t+0.06);
- osc.connect(gain);gain.connect(clickAudio.destination);osc.start(t);osc.stop(t+0.07)}catch{}}
+ osc.type='triangle';osc.frequency.setValueAtTime(1180,t);gain.gain.setValueAtTime(0.07,t);gain.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+ osc.connect(gain);gain.connect(clickAudio.destination);osc.start(t);osc.stop(t+0.055)}catch{}}
 document.addEventListener('pointerdown',e=>{const t=pressTarget(e.target);if(!t||t.disabled)return;t.classList.add('pressed');playClick()});
 ['pointerup','pointercancel','pointerleave'].forEach(ev=>document.addEventListener(ev,()=>document.querySelectorAll('.pressed').forEach(el=>el.classList.remove('pressed'))));
 applyPricePush();showCount();
