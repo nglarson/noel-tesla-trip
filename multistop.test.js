@@ -15,7 +15,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v43', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v44', 'version');
   assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
   assert(await page.locator('header a[href="usage/"]').count() === 0, 'Grok Usage link removed');
   assert(await page.locator('#addvia').count() === 1, 'add stop button');
@@ -54,10 +54,10 @@ function assert(cond, msg) {
   assert(!/Error|not found|failed/i.test(msg), 'plan error: ' + msg);
   const sum = await page.locator('#sum').innerText();
   assert(/Thousand Oaks/.test(sum) && /Riverside/.test(sum), 'legs missing: ' + sum.slice(0, 500));
-  assert(/22966 Garzota Dr, Valencia, CA 91354 to Thousand Oaks/.test(sum), 'first leg uses Home label: ' + sum.slice(0, 500));
+  assert(/Leg 1: 22966 Garzota Dr, Valencia, CA 91354/.test(sum) && /Drive from 22966 Garzota Dr, Valencia, CA 91354/.test(sum) && /Thousand Oaks/.test(sum), 'first drive uses Home label: ' + sum.slice(0, 500));
   assert(!/Rancho Santa Clarita/.test(sum), 'route results hide geocoder city');
-  assert(/to Riverside/.test(sum), 'second leg');
-  assert(/Riverside to/.test(sum), 'return leg');
+  assert(/Leg \d+: Riverside/.test(sum) && /Drive from .*Riverside|Drive from Thousand Oaks/.test(sum), 'second leg');
+  assert(/Drive from Riverside/.test(sum), 'return leg');
   assert(/Arrive/.test(sum) && /battery/.test(sum), 'arrival and battery');
   assert(/10:30 PM/.test(sum), 'leave time uses chosen start: ' + sum.slice(0, 400));
   assert(/Stay 2 h/.test(sum), 'dwell shown');

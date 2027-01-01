@@ -353,9 +353,13 @@ function buildLegs(ctx,R){const marks=[{name:ctx.start&&ctx.start.name||'Start',
   t+=+end.dwell||0}
  return driveLegs(legs)}
 function legsHtml(legs,start){legs=driveLegs(legs);if(!legs.length)return '';
- const head=start?`<div class="startline"><b>Start: ${esc(shortPlace(start.name))}</b>, leave ${Math.round(start.batt)}%${start.when?` · ${esc(start.when)}`:''}</div>`:'';
- const timeline=`<div class="muted">Trip order</div><div class="timeline">${legs.map((l,i)=>`<div>Leg ${i+1}: ${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))} · arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?` · leave ~${l.depart_pct}%`:''}</div>`).join('')}</div>`;
- return `<div class="card"><b>Legs</b>${head}${timeline}${legs.map((l,i)=>`<div class="leg"><b>Leg ${i+1}: ${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))}</b><br>${l.miles} mi · ~${l.drive_h} h driving<br>Arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?`<br>Leave at ~${l.depart_pct}%${l.chargeHere&&l.depart_pct>l.arrive_pct?' after charging here':''}`:''}${l.dwell?`<br>Stay ${+l.dwell} h, then continue`:''}${l.charges.length?l.charges.map(c=>`<div class="muted">Charge at ${esc(c.name)} · arrive ${ft(c.eta_abs!=null?c.eta_abs:c.eta)} · $${(+c.cost).toFixed(2)}</div>`).join(''):'<div class="muted">No charging stop needed on this leg.</div>'}</div>`).join('')}</div>`}
+ const startName=start?shortPlace(start.name):'';
+ const startWhen=start&&start.when?start.when:'';
+ const startPct=start?Math.round(start.batt):'';
+ const startRow=start?`<div>Leg 1: ${esc(startName)} · depart ${esc(startWhen)} · leave ${startPct}%</div>`:'';
+ const timeline=`<div class="muted">Trip order</div><div class="timeline">${startRow}${legs.map((l,i)=>`<div>Leg ${i+2}: ${esc(shortPlace(l.to))} · ${l.miles} mi · arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}% · leave ~${l.depart_pct}%</div>`).join('')}</div>`;
+ const startCard=start?`<div class="leg"><b>Leg 1: ${esc(startName)}</b><br>Depart ${esc(startWhen)} with ${startPct}%</div>`:'';
+ return `<div class="card"><b>Legs</b>${timeline}${startCard}${legs.map((l,i)=>`<div class="leg"><b>Leg ${i+2}: ${esc(shortPlace(l.to))}</b><br>Drive from ${esc(shortPlace(l.from))}<br>${l.miles} mi · ~${l.drive_h} h driving<br>Arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%<br>Leave at ~${l.depart_pct}%${l.chargeHere&&l.depart_pct>l.arrive_pct?' after charging here':''}${l.dwell?`<br>Stay ${+l.dwell} h, then continue`:''}${l.charges.length?l.charges.map(c=>`<div class="muted">Charge at ${esc(c.name)} · arrive ${ft(c.eta_abs!=null?c.eta_abs:c.eta)} · $${(+c.cost).toFixed(2)}</div>`).join(''):'<div class="muted">No charging stop needed on this leg.</div>'}</div>`).join('')}</div>`}
 async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm=+p.kwh_per_mile||.3,buf=+p.buffer,chg=+p.charge_to,max=+p.max_charge||90;
  const bad=[];const num=(v,lo,hi,nm)=>{if(!isFinite(v)||v<lo||v>hi)bad.push(`${nm} must be ${lo}–${hi}`)};
  num(rng,50,600,'Range at 100%');num(batt,1,100,'Battery now %');num(kpm,0.1,1,'kWh / mile');num(buf,0,50,'Min. battery at each stop %');num(chg,20,100,'Charge to %');
