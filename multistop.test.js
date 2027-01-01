@@ -1,0 +1,73 @@
+// node multistop.test.js http://127.0.0.1:8765/index.html
+const {chromium} = require('playwright');
+const base = process.argv[2] || 'http://127.0.0.1:8765/index.html';
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+(async () => {
+  const browser = await chromium.launch({channel: 'chrome', headless: true, args: ['--no-sandbox']});
+  const page = await browser.newPage({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true});
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base, {waitUntil: 'domcontentloaded'});
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({waitUntil: 'domcontentloaded'});
+
+  assert((await page.locator('header .ver').innerText()) === 'v32', 'version');
+  assert(await page.locator('#addvia').count() === 1, 'add stop button');
+  assert(await page.locator('#round').count() === 1, 'round trip toggle');
+  assert(await page.locator('table').count() === 0, 'no tables');
+
+  const home = '22966 Garzota Dr, Valencia, CA 91354';
+  await page.fill('#s', home);
+  await page.click('[data-sethome="s"]');
+  await page.waitForFunction(() => /Home saved/.test(document.getElementById('msg').textContent || ''), {timeout: 20000});
+
+  await page.click('#addvia');
+  await page.click('#addvia');
+  const inputs = page.locator('#vias input[id^="via-"]');
+  assert(await inputs.count() === 2, 'two stop fields');
+  await inputs.nth(0).fill('Thousand Oaks, CA');
+  await inputs.nth(1).fill('Riverside, CA');
+  await page.locator('#vias input[data-dwell]').nth(0).fill('2 hours');
+  await page.check('#round');
+  await page.waitForFunction(() => /Garzota|Valencia/.test(document.getElementById('d').value), {timeout: 5000});
+
+  await page.click('#go');
+  await page.waitForFunction(() => {
+    const out = document.getElementById('out');
+    const msg = document.getElementById('msg');
+    return (out && /Trip total/.test(out.innerText)) || (msg && msg.className === 'warnb' && msg.textContent);
+  }, {timeout: 120000});
+
+  const msg = await page.locator('#msg').innerText();
+  assert(!/Error|not found|failed/i.test(msg), 'plan error: ' + msg);
+  const sum = await page.locator('#sum').innerText();
+  assert(/Thousand Oaks/.test(sum) && /Riverside/.test(sum), 'legs missing: ' + sum.slice(0, 500));
+  assert(/Home to Thousand Oaks|Valencia to Thousand Oaks|Garzota/.test(sum) || /to Thousand Oaks/.test(sum), 'first leg');
+  assert(/to Riverside/.test(sum), 'second leg');
+  assert(/Riverside to/.test(sum), 'return leg');
+  assert(/Arrive/.test(sum) && /battery/.test(sum), 'arrival and battery');
+  assert(/Stay 2 h/.test(sum), 'dwell shown');
+  assert(await page.locator('table').count() === 0, 'no tables after plan');
+  page.once('dialog', d => d.accept('Home loop'));
+  await page.click('#save');
+  await page.waitForFunction(() => /Home loop/.test(document.getElementById('trips').innerText || ''), {timeout: 5000});
+  await page.click('#trips button[data-t="edit"]');
+  assert(await page.locator('#vias input[id^="via-"]').count() === 2, 'saved stops restored');
+  const restored = await page.locator('#vias input[id^="via-"]').evaluateAll(ns => ns.map(n => n.value));
+  assert(/Thousand Oaks/.test(restored[0]) && /Riverside/.test(restored[1]), 'stop order ' + restored.join(' | '));
+  assert(await page.locator('#round').isChecked(), 'round trip restored');
+
+  await page.screenshot({path: '/opt/cursor/artifacts/multistop_plan_mobile.png', fullPage: false});
+  await page.locator('#sum').scrollIntoViewIfNeeded();
+  await page.screenshot({path: '/opt/cursor/artifacts/multistop_legs_mobile.png'});
+  await browser.close();
+  console.log('multistop plan ok');
+  if (errors.length) throw new Error(errors.join(' | '));
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

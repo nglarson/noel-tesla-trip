@@ -15,7 +15,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v31', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v32', 'version');
   assert(await page.locator('a[href="pool/"]').count() === 1, 'Pool Care link');
   assert(await page.locator('a[href="usage/"]').count() === 1, 'Grok Usage link');
   assert(await page.locator('table').count() === 0, 'no tables on mobile');
