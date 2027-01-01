@@ -1,15 +1,16 @@
 const $=i=>document.getElementById(i);
 const sid=id=>{if(id==null||id==='')return id;const s=String(id);if(/[^\d.-]/.test(s))return s;const n=+s;return isFinite(n)?n:s};
 const sameId=(a,b)=>String(a)===String(b);
-const map=L.map('map').setView([36,-117],6),layer=L.layerGroup().addTo(map);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+let map=null,layer=null;
+function ensureMap(){if(map)return;map=L.map('map').setView([36,-117],6);layer=L.layerGroup().addTo(map);
+ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map)}
 const P=new URLSearchParams(location.search);['s','d','dep'].forEach(k=>{if(P.get(k))$(k).value=P.get(k)});
 const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set:(k,v)=>localStorage.setItem(k,JSON.stringify(v))};
 const loadPrices=()=>LS.get('ttp_prices',{}),savePrices=p=>{LS.set('ttp_prices',p);showCount();renderRates()};
 const showCount=()=>{const ids=new Set(Object.keys(loadPrices()));(typeof HIST!=='undefined'?HIST.sessions:[]).forEach(x=>{if(x.price_per_kwh||(x.kwh&&x.cost_usd))ids.add(String(x.site_id))});$('pcount').textContent=`(${ids.size} stations)`};
 // ---- Superchargers: bundled list, optional live refresh (supercharge.info sends CORS *)
 let SITES=[],HIST={sessions:[]},histReady=false;
-async function loadHist(){try{HIST=await (await fetch('history.json',{cache:'no-store'})).json()}catch{}histReady=true;renderHist();renderRates();showCount();
+async function loadHist(){try{HIST=await (await fetch('history.json')).json()}catch{}histReady=true;renderHist();renderRates();showCount();
  if(pinSel)selectPin(pinSel);if(firstSel)selectFirst(firstSel);refreshLastSearch()}
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fd=d=>MON[+d.slice(5,7)-1]+' '+(+d.slice(8,10));
@@ -30,7 +31,7 @@ function builtinPrice(id){const sp=schedPrice(id);if(sp)return sp;const h=histFo
  const rate=x.price_per_kwh||+(x.cost_usd/x.kwh).toFixed(3),op=HIST.default_off_peak||{start:23,end:8},a=x.off_peak_start??op.start,b=x.off_peak_end??op.end;
  const hourly=Array(24).fill(null);for(let i=a;i!=b;i=(i+1)%24)hourly[i]=rate;return {name:x.label,hourly,entered:x.date,source:'built-in (charging history)',builtin:true}}
 function renderHist(){const s=[...HIST.sessions].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
- $('hist').innerHTML=s.map(x=>{const t=x.time.split(':');return `<div class="opt"><b>${esc(x.label)}</b><br>${fd(x.date)}, ${x.date.slice(0,4)} · ${fh(+t[0]+t[1]/60)} · <b>$${x.cost_usd.toFixed(2)}</b> · ${esc(x.period)}${x.kwh?` · ${x.kwh} kWh`:''}${x.price_per_kwh?` · $${(+x.price_per_kwh).toFixed(2)}/kWh`:' · $/kWh not recorded'}${x.duration_min?` · ${x.duration_min} min`:''}</div>`}).join('')||'<div class="muted">No sessions.</div>'}
+ $('hist').innerHTML=s.map(x=>{const t=x.time.split(':');return `<div class="opt"><b>${esc(homeLabel(x.label)||x.label)}</b><br>${fd(x.date)}, ${x.date.slice(0,4)} · ${fh(+t[0]+t[1]/60)} · <b>$${x.cost_usd.toFixed(2)}</b> · ${esc(x.period)}${x.kwh?` · ${x.kwh} kWh`:''}${x.price_per_kwh?` · $${(+x.price_per_kwh).toFixed(2)}/kWh`:' · $/kWh not recorded'}${x.duration_min?` · ${x.duration_min} min`:''}</div>`}).join('')||'<div class="muted">No sessions.</div>'}
 // Read-only rate list from history.json (schedules, then history-only off-peak). localStorage prices are shown in addition, labeled as saved on this phone.
 function fmtClock(h){h=+h;if(!isFinite(h))return '';if(Math.abs(h-24)<1e-9)return '12 AM';
  const w=((h%24)+24)%24;if(w<1e-9)return '12 AM';let H=Math.floor(w+1e-9),m=Math.round((w-H)*60);if(m===60){H++;m=0}if(H>=24)return '12 AM';
@@ -82,17 +83,19 @@ function refreshLastSearch(){if($('last')&&!pinSel&&$('last').value.trim().lengt
 function withAddr(sites,byId){return sites.map(s=>{
  if(s[6]||s[7]||s[9])return s;const b=byId.get(s[0]);if(!b)return s;
  return [s[0],s[1],s[2],s[3],s[4],s[5],b[6]||'',b[7]||'',b[8]||'',String(b[9]||'')]})}
+function useSites(sites,label){SITES=sites||[];indexSites();refreshLastSearch();if($('sinfo'))$('sinfo').textContent=label}
 async function loadSites(){
+ const c=LS.get('ttp_sites',null);
+ if(c&&Array.isArray(c.sites)&&c.sites.length){useSites(c.sites,`${c.sites.length} sites, updated ${c.generated}`);return}
  let bundled=[],gen='';
  try{const j=await (await fetch('sites.json')).json();bundled=j.sites||[];gen=j.generated||''}catch{}
- const byId=new Map(bundled.map(s=>[s[0],s])),c=LS.get('ttp_sites',null);
- if(c&&Array.isArray(c.sites)&&c.sites.length){SITES=withAddr(c.sites,byId);$('sinfo').textContent=`${SITES.length} sites, updated ${c.generated}`}
- else{SITES=bundled;$('sinfo').textContent=`${SITES.length} sites (bundled ${gen})`}
- indexSites();refreshLastSearch()}
-$('ref').onclick=async()=>{$('sinfo').textContent='Downloading…';try{
- const a=await (await fetch('https://supercharge.info/service/supercharge/allSites')).json(),C=new Set(['USA','Canada','Mexico']);
- const s=a.filter(x=>x.status==='OPEN'&&x.gps&&C.has(x.address?.country)).map(x=>{const ad=x.address||{};return [x.id,x.name,+x.gps.latitude.toFixed(5),+x.gps.longitude.toFixed(5),x.stallCount,x.powerKilowatt,ad.street||'',ad.city||'',ad.state||'',ad.zip||'']});
- LS.set('ttp_sites',{generated:new Date().toISOString().slice(0,10),sites:s});await loadSites()}catch(e){$('sinfo').textContent='Update failed ('+e+'); using saved list.';loadSites()}};
+ useSites(bundled,`${bundled.length} sites (bundled ${gen})`)}
+async function refreshSitesDaily(){const today=new Date().toISOString().slice(0,10);if(LS.get('ttp_sites_day','')===today)return;
+ try{const a=await (await fetch('https://supercharge.info/service/supercharge/allSites')).json(),C=new Set(['USA','Canada','Mexico']);
+  const s=a.filter(x=>x.status==='OPEN'&&x.gps&&C.has(x.address?.country)).map(x=>{const ad=x.address||{};return [x.id,x.name,+x.gps.latitude.toFixed(5),+x.gps.longitude.toFixed(5),x.stallCount,x.powerKilowatt,ad.street||'',ad.city||'',ad.state||'',ad.zip||'']});
+  if(s.length){LS.set('ttp_sites',{generated:today,sites:s});LS.set('ttp_sites_day',today);useSites(s,`${s.length} sites, updated ${today}`)}}
+ catch(e){if($('sinfo')&&!SITES.length)$('sinfo').textContent='Station list update failed; using saved list.'}}
+$('ref').onclick=async()=>{$('sinfo').textContent='Downloading…';LS.set('ttp_sites_day','');await refreshSitesDaily();if(!SITES.length)await loadSites()};
 // ---- Nominatim: 1 request/sec max, cached, no per-keystroke autocomplete (per usage policy)
 let lastGeo=0;const geoCache=LS.get('ttp_geo',{});
 const HOME=[34.42,-118.56]; // Valencia (Santa Clarita), CA: bias bare place names toward home
@@ -101,16 +104,21 @@ const HOME_AT=[34.4369179,-118.5377088];
 function isHomePlace(p){if(!p)return false;const name=String(typeof p==='string'?p:(p.name||p.q||''));
  if(name===HOME_LABEL||/garzota/i.test(name)||/\b22966\b/.test(name)||/rancho santa clarita/i.test(name))return true;
  const lat=typeof p==='object'?+p.lat:NaN,lon=typeof p==='object'?+p.lon:NaN;
- if(isFinite(lat)&&isFinite(lon)&&havSafe([lat,lon],HOME_AT)<0.25)return true;
+ if(isFinite(lat)&&isFinite(lon)&&havSafe([lat,lon],HOME_AT)<150/1609.34)return true;
  const raw=LS.get(PLKEY,{}),h=raw&&raw.home;if(h&&isFinite(lat)&&isFinite(+h.lat)&&havSafe([lat,lon],[+h.lat,+h.lon])<0.15&&(/garzota|22966|rancho santa clarita/i.test(h.name||'')||h.name===HOME_LABEL))return true;
  return false}
 function havSafe(a,b){if(typeof hav==='function')return hav(a,b);const R=Math.PI/180,la1=a[0]*R,la2=b[0]*R,h=Math.sin((la2-la1)/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin((b[1]-a[1])*R/2)**2;return 2*3958.8*Math.asin(Math.sqrt(h))}
 function homeLabel(p){if(p==null||p==='')return p;if(typeof p==='string')return isHomePlace(p)?HOME_LABEL:p;return isHomePlace(p)?HOME_LABEL:(p.name||'')}
+function canonGeoHit(x){if(!x)return x;return isHomePlace(x)?{...x,name:HOME_LABEL}:x}
+function canonGeoList(list){return Array.isArray(list)?list.map(canonGeoHit):list}
+function rewriteGeoCache(){let ch=false;for(const key of Object.keys(geoCache)){const next=canonGeoList(geoCache[key]);
+ if(JSON.stringify(next)!==JSON.stringify(geoCache[key])){geoCache[key]=next;ch=true}}
+ if(ch)LS.set('ttp_geo',geoCache)}
 function usFirst(g){const us=x=>/united states/i.test(x.name||'');return g.slice().sort((a,b)=>(us(b)?1:0)-(us(a)?1:0))}
-async function geocode(q){q=q.trim();const key='v2:'+q.toLowerCase();if(geoCache[key])return geoCache[key];
+async function geocode(q){q=q.trim();const key='v2:'+q.toLowerCase();if(geoCache[key]){const cached=canonGeoList(geoCache[key]);if(JSON.stringify(cached)!==JSON.stringify(geoCache[key])){geoCache[key]=cached;LS.set('ttp_geo',geoCache)}return cached}
  let g=await geocode1(q);if(!/[,\d]/.test(q)){const dh=x=>hav(HOME,[x.lat,x.lon]);if(!g.some(x=>dh(x)<300)){try{g=(await geocode1(q+', CA')).concat(g)}catch{}}
   g=g.map((x,i)=>({x,i})).sort((a,b)=>(dh(a.x)<300?0:1)-(dh(b.x)<300?0:1)||(dh(a.x)<300&&dh(b.x)<300?dh(a.x)-dh(b.x):a.i-b.i)).map(o=>o.x).slice(0,5)}
- g=usFirst(g).slice(0,5);geoCache[key]=g;LS.set('ttp_geo',geoCache);return g}
+ g=canonGeoList(usFirst(g).slice(0,5));geoCache[key]=g;LS.set('ttp_geo',geoCache);return g}
 async function geocode1(q){
  const w=1100-(Date.now()-lastGeo);if(w>0)await new Promise(r=>setTimeout(r,w));lastGeo=Date.now();
  const r=await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams({q,format:'json',limit:5,countrycodes:'us,ca,mx'}),{headers:{'Accept-Language':'en'}});
@@ -123,10 +131,10 @@ async function resolve(k){const v=$(k).value;if(pick[k]&&pick[k].q==v){$(k+'s').
  const g=await geocode(v);if(!g.length)throw 'Address not found: '+v;choosePlace(k,g[0]);showAlt(k,g);return pick[k]}
 function showAlt(k,g){const el=$(k+'s'),rest=g.slice(1);el.innerHTML='';if(!rest.length)return;
  const note=document.createElement('div');note.className='muted';note.textContent='Using the first match. Not right? Tap one:';el.append(note);
- rest.forEach(x=>{const d=document.createElement('div');d.className='hit';d.textContent=x.name;d.onclick=()=>{choosePlace(k,x);go()};el.append(d)})}
+ rest.forEach(x=>{const d=document.createElement('div');d.className='hit';d.textContent=homeLabel(x)||x.name;d.onclick=()=>{choosePlace(k,x);go()};el.append(d)})}
 function showTypeahead(k,g){const el=$(k+'s');el.innerHTML='';
  if(!g.length){el.innerHTML='<div class="hit">No address match.</div>';return}
- g.forEach(x=>{const d=document.createElement('div');d.className='hit';d.textContent=x.name;d.onclick=()=>choosePlace(k,x);el.append(d)})}
+ g.forEach(x=>{const d=document.createElement('div');d.className='hit';d.textContent=homeLabel(x)||x.name;d.onclick=()=>choosePlace(k,x);el.append(d)})}
 ['s','d'].forEach(k=>$(k).addEventListener('input',()=>{if(pick[k]&&pick[k].q!==$(k).value)delete pick[k];scheduleIdeal(1600);
  clearTimeout(debT[k]);$(k+'s').innerHTML='';const q=$(k).value.trim();if(q.length<4)return;
  const gen=sugGen[k]=(sugGen[k]||0)+1;
@@ -166,7 +174,7 @@ function addVia(prefill){if(viaStops.length>=8){showMsg('You can add up to 8 sto
 function syncViaFromDom(){viaStops.forEach(v=>{const inp=$(viaKey(v.id)),dw=$('dwell-'+v.id);if(inp)v.text=inp.value;if(dw){v.dwellText=dw.value;v.dwell=parseDwell(dw.value)}})}
 async function resolveVia(v){syncViaFromDom();const key=viaKey(v.id),typed=(v.text||'').trim();if(!typed)throw 'Enter an address for each stop, or remove the empty stop.';
  if(pick[key]&&pick[key].q===typed)return pick[key];
- const g=await geocode(typed);if(!g.length)throw 'Address not found: '+typed;choosePlace(key,g[0]);v.text=g[0].name;return pick[key]}
+ const g=await geocode(typed);if(!g.length)throw 'Address not found: '+typed;choosePlace(key,g[0]);v.text=homeLabel(g[0])||g[0].name;return pick[key]}
 async function resolveVias(){syncViaFromDom();const out=[];for(const v of viaStops){const loc=await resolveVia(v);out.push({id:v.id,name:loc.name,lat:+loc.lat,lon:+loc.lon,dwell:+v.dwell||0,text:v.text})}return out}
 function bindViaInputs(){const box=$('vias');if(!box||box._bound)return;box._bound=true;
  box.addEventListener('input',e=>{const inp=e.target;if(inp.dataset.dwell){const v=viaStops.find(x=>x.id===inp.dataset.dwell);if(v){v.dwellText=inp.value;v.dwell=parseDwell(inp.value);scheduleIdeal(800)}return}
@@ -408,7 +416,7 @@ function departureBanner(r){const off=n=>n?`${n} stop${n===1?'':'s'} outside off
 function stopEditor(o){const pct=o.target_pct,leave=fh(o.leave_clock!=null?o.leave_clock:(o.leave_abs!=null?o.leave_abs:o.eta_abs+o.charge_h));
  return `<div class="leaverow"><label for="lv${o.id}">Leave</label><input id="lv${o.id}" data-leave="${o.id}" data-prev="${esc(leave)}" type="text" inputmode="text" enterkeyhint="done" autocomplete="off" value="${esc(leave)}" aria-label="Leave time"><span class="battout">with <b>${pct}%</b></span></div>
  <div class="chgrow"><label for="chg${o.id}">Charge to %</label><input id="chg${o.id}" data-chg="${o.id}" data-prev="${pct}" type="number" inputmode="numeric" min="1" max="100" step="1" enterkeyhint="done" value="${pct}" aria-label="Charge to percent">${o.override?`<button type="button" class="sm ghost reset" data-reset="${o.id}">Reset</button>`:''}</div>`}
-function renderPlan(r){tripStart=r.dep_date||(parseDepart($('dep').value)||{}).date||null;const s=lastPick&&lastPick.s||{},d=lastPick&&lastPick.d||{};
+function renderPlan(r){ensureMap();tripStart=r.dep_date||(parseDepart($('dep').value)||{}).date||null;const s=lastPick&&lastPick.s||{},d=lastPick&&lastPick.d||{};
  layer.clearLayers();if(r.route){const pl=L.polyline(r.route,{color:'#3e6ae1',weight:5}).addTo(layer);try{map.fitBounds(pl.getBounds(),{padding:[12,12]})}catch(e){}}
  const ids=new Set((r.stops||[]).map(x=>x.id));
  (r.sites||[]).forEach(x=>L.circleMarker([x.lat,x.lon],{radius:ids.has(x.id)?10:x.used?8:6,color:ids.has(x.id)?'#16a34a':x.used?'#7c3aed':'#e11d48',fillOpacity:.8})
@@ -603,7 +611,8 @@ function paintIdeal(info){if(!info){showIdealBox('');return}
  const btn=info.any||same?'':`<button type="button" class="use-time" data-ideal-hour="${info.hour}">Use this time</button>`;
  const note=!info.any&&typed&&!same?`<div class="muted">Your chosen start time stays as entered.</div>`:'';
  showIdealBox(`<div class="tip big bestleave"><b>Suggested: leave at ${esc(info.leave)}</b> to reach the first charger at off-peak — est. $${(+info.cost).toFixed(2)}${btn}${note}</div>`)}
-function scheduleIdeal(delay){clearTimeout(idealTimer);const sv=$('s').value.trim(),dv=$('d').value.trim();
+let boot=true;
+function scheduleIdeal(delay){if(boot)return;clearTimeout(idealTimer);const sv=$('s').value.trim(),dv=$('d').value.trim();
  if(sv.length<2||dv.length<2){idealGen++;idealInfo=null;showIdealBox('');return}
  idealTimer=setTimeout(()=>enqueueIdeal(runIdeal),delay==null?700:delay)}
 function enqueueIdeal(fn){idealChain=idealChain.then(fn).catch(()=>{})}
@@ -614,7 +623,7 @@ function idealFromPlan(r){if(!r||r.error||!r.stops)return null;
  if(hour==null||cost==null)return null;return {hour,cost,leave:fh(hour)}}
 async function coordsFor(k,typed){if(pick[k]&&pick[k].q===$(k).value&&isFinite(+pick[k].lat))return pick[k];
  const g=await geocode(typed);if(!g.length)return null;if($(k).value.trim()!==typed)return null;
- pick[k]={...g[0],q:$(k).value};return pick[k]}
+ pick[k]={...canonGeoHit(g[0]),q:$(k).value};return pick[k]}
 let savedIdealsQueued=false;
 async function runIdeal(){const gen=++idealGen;const sv=$('s').value.trim(),dv=$('d').value.trim();
  try{if(sv.length<2||dv.length<2){showIdealBox('');return}
@@ -735,7 +744,7 @@ function fillTrip(id){const x=loadTrips().find(y=>y.id==id);if(!x)return null;co
  if($('round'))$('round').checked=!!v.round_trip;
  viaStops=Array.isArray(v.via_stops)?v.via_stops.map((s,i)=>({id:'s'+i+Date.now().toString(36),text:homeLabel(s)||s.text||s.name||'',dwellText:s.dwell||'',dwell:parseDwell(s.dwell)})):[];
  renderViaStops();
- viaStops.forEach((stop,i)=>{const g=v.via_stops&&v.via_stops[i];if(g&&g.lat!=null)pick[viaKey(stop.id)]={lat:+g.lat,lon:+g.lon,name:g.name||g.text,q:stop.text}});
+ viaStops.forEach((stop,i)=>{const g=v.via_stops&&v.via_stops[i];if(g&&g.lat!=null)pick[viaKey(stop.id)]={lat:+g.lat,lon:+g.lon,name:homeLabel(g)||g.name||g.text,q:stop.text}});
  if(v.first_stop&&v.first_stop.id!=null&&v.first_stop.name)selectFirst({...v.first_stop,id:sid(v.first_stop.id)});else clearFirst();
  if(v.last_stop&&v.last_stop.id!=null&&v.last_stop.name)selectPin({...v.last_stop,id:sid(v.last_stop.id)});else clearPin();
  midPins=Array.isArray(v.mid_stops)?v.mid_stops.filter(p=>p&&p.id!=null&&p.name).map(p=>({id:sid(p.id),name:p.name,lat:+p.lat,lon:+p.lon})):[];
@@ -751,7 +760,7 @@ function stopEdit(){editingId=null;$('editbar').hidden=true;writeCar(savedCar())
 let flashId=null,flashWord='',flashSet=new Set();
 function formatWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(+d))return String(iso).slice(0,16).replace('T',' ');
  return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
-function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;if($('dep'))$('dep').value='';freshStart();scheduleIdeal(400);renderTrips();if($('tripsc'))$('tripsc').open=true;
+function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;ensureMap();layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;if($('dep'))$('dep').value='';freshStart();scheduleIdeal(400);renderTrips();if($('tripsc'))$('tripsc').open=true;
  const sc=$('tripsc');if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'})}
 function saveChanges(){if(!editingId)return;const t=loadTrips(),i=t.findIndex(x=>x.id==editingId);
  if(i<0){showMsg('That saved trip is no longer on this phone. Use Save as new trip.',true);return}
@@ -787,7 +796,7 @@ function savedCar(){const d=LS.get('ttp_defaults',null);return d&&typeof d==='ob
 function showDef(text){$('defmsg').textContent=text;$('defnote').hidden=false}
 function persistCar(){if(carLock)return;LS.set('ttp_defaults',readCar());showDef('Saved as default');scheduleIdeal()}
 async function viasFromSaved(v){const out=[];for(const s of (v&&v.via_stops)||[]){if(s&&s.lat!=null&&s.lon!=null){out.push({name:s.name||s.text,lat:+s.lat,lon:+s.lon,dwell:parseDwell(s.dwell)});continue}
-  const q=s&&(s.text||s.name);if(!q)continue;const g=await geocode(q);if(g[0])out.push({name:g[0].name,lat:g[0].lat,lon:g[0].lon,dwell:parseDwell(s.dwell)})}return out}
+  const q=s&&(s.text||s.name);if(!q)continue;const g=await geocode(q);if(g[0])out.push({name:homeLabel(g[0])||g[0].name,lat:g[0].lat,lon:g[0].lon,dwell:parseDwell(s.dwell)})}return out}
 function locksFromSaved(v){const map={};v=v||{};
  if(Array.isArray(v.charge_overrides))v.charge_overrides.forEach(c=>{if(c&&c.id!=null&&isFinite(+c.pct)&&+c.pct>=1&&+c.pct<=100)map[c.id]={id:sid(c.id),target:Math.round(+c.pct)}});
  if(Array.isArray(v.leave_overrides))v.leave_overrides.forEach(c=>{const clock=c&&c.leave!=null?Planner.parseTime(c.leave):NaN;if(c&&c.id!=null&&clock!=null&&!isNaN(clock))map[c.id]={id:sid(c.id),leaveClock:clock}});
@@ -825,19 +834,24 @@ $('applyall').onchange=()=>{document.querySelectorAll('.applyone').forEach(c=>{c
 $('applylist').addEventListener('change',e=>{if(!e.target.classList.contains('applyone'))return;const all=[...document.querySelectorAll('.applyone')];$('applyall').checked=all.length>0&&all.every(c=>c.checked)});
 $('applygo').onclick=()=>{const ids=[...document.querySelectorAll('.applyone')].filter(c=>c.checked).map(c=>c.value);
  if(!ids.length){$('applymsg').textContent='Choose at least one saved trip.';return}applyToTrips(ids)};
-function migrateHomeLabels(){loadPlaces();
+function migrateHomeLabels(){loadPlaces();rewriteGeoCache();
  const trips=LS.get('ttp_trips',[]);if(!Array.isArray(trips))return;let ch=false;
  trips.forEach(t=>{if(!t)return;const v=t.inputs||(t.inputs={}),g=t.geo||(t.geo={});
   ['s','d'].forEach(k=>{const geo=g[k],label=homeLabel(geo&&geo.name?geo:{name:v[k],lat:geo&&geo.lat,lon:geo&&geo.lon});
    if(label===HOME_LABEL){if(v[k]!==HOME_LABEL){v[k]=HOME_LABEL;ch=true}if(geo&&geo.name!==HOME_LABEL){geo.name=HOME_LABEL;ch=true}}});
   (v.via_stops||[]).forEach(stop=>{if(stop&&homeLabel(stop)===HOME_LABEL){if(stop.name!==HOME_LABEL){stop.name=HOME_LABEL;ch=true}if(stop.text&&stop.text!==HOME_LABEL){stop.text=HOME_LABEL;ch=true}}});
-  if(t.name&&/garzota|rancho santa clarita|22966/i.test(t.name)&&t.name.indexOf('Valencia')<0){t.name=t.name.replace(/22966,? Garzota Drive, Rancho Santa Clarita[^→]*/ig,HOME_LABEL).replace(/Rancho Santa Clarita/ig,'Valencia');ch=true}});
- if(ch)LS.set('ttp_trips',trips)}
+  (g.vias||[]).forEach(stop=>{if(stop&&homeLabel(stop)===HOME_LABEL&&stop.name!==HOME_LABEL){stop.name=HOME_LABEL;ch=true}});
+  if(t.name&&/garzota|rancho santa clarita|22966/i.test(t.name)){const next=t.name.replace(/22966,? Garzota Drive, Rancho Santa Clarita.*?(?=\s*→|$)/ig,HOME_LABEL).replace(/Rancho Santa Clarita/ig,'Valencia');if(next!==t.name){t.name=next;ch=true}}});
+ if(ch)LS.set('ttp_trips',trips);
+ rewriteGeoCache()}
 writeCar(savedCar());
 syncNonTesla(!!LS.get(NETKEY,false),false);
 migrateHomeLabels();
 renderPlaces();if(!P.get('s'))freshStart();
 if($('s')&&isHomePlace($('s').value))$('s').value=HOME_LABEL;
 if($('d')&&isHomePlace($('d').value))$('d').value=HOME_LABEL;
-renderTrips();scheduleIdeal(500);
-applyPricePush();showCount();loadHist();loadSites().then(()=>{if(P.get('auto'))go()});
+renderTrips();
+applyPricePush();showCount();
+boot=false;
+function afterFirstPaint(fn){requestAnimationFrame(()=>requestAnimationFrame(fn))}
+afterFirstPaint(()=>{ensureMap();loadHist();loadSites().then(()=>{refreshSitesDaily();if(P.get('auto'))go()})});
