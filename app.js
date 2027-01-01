@@ -518,9 +518,9 @@ function renderPlan(r){ensureMap();tripStart=r.dep_date||(parseDepart($('dep').v
  const cards=(x,alts,edit)=>x.stops.map((o,i)=>`<div class="card"><div class="opt best"><b>${o.pinned?'📌 Last stop':o.firstStop?'📌 First stop':o.forced?'📌 Stop '+(i+1):'Stop '+(i+1)}: ${esc(o.name)}</b> (mile ${o.mile}, ${o.off} mi off route)<br>${netBits(o)}${addrLine(o)?`<span class="muted">${esc(addrLine(o))}</span><br>`:''}${o.used?badge(o.id)+'<br>':''}
  Arrive ${T(arriveAt(o))} at ${o.arrive_pct}%<br>${edit?stopEditor(o):`Leave ${T(o.leave_abs!=null?o.leave_abs:o.eta_abs+o.charge_h)} with ${o.target_pct}%<br>`}<b>${o.kwh} kWh</b> · ${stopRateTxt(o)} · <b>$${o.cost.toFixed(2)}${o.rate_est?' (est.)':''}</b>
  ${o.pinned&&!(o.kwh>0)?'<div class="muted">No charge needed — battery already covers the destination with your minimum left.</div>':''}
- ${o.full_note?`<div class="muted">🔋 ${esc(o.full_note)}</div>`:''}${o.leg_warn?`<div class="warnb">⚠️ ${esc(o.leg_warn)}</div>`:''}${o.cap_note?`<div class="warnb">🔋 ${esc(o.cap_note)}</div>`:''}${o.warn?`<div class="warnb">⚠️ ${esc(o.warn)}</div>`:''}${o.open_note?`<div class="muted">🕗 ${esc(o.open_note)}</div>`:''}${congNote(o.id)}${o.price?`<div class="muted">Cheapest window: ${Planner.windows(o.price.hourly.map(v=>v??1e9))[1].join(', ')}</div>`:''}${btn(o)}${edit?stationActs(o,i,x.alts):''}</div>
+ ${o.full_note?`<div class="muted">🔋 ${esc(o.full_note)}</div>`:''}${o.leg_warn?`<div class="warnb">⚠️ ${esc(o.leg_warn)}</div>`:''}${o.cap_note?`<div class="warnb">🔋 ${esc(o.cap_note)}</div>`:''}${o.warn?`<div class="warnb">⚠️ ${esc(o.warn)}</div>`:''}${o.open_note?`<div class="muted">🕗 ${esc(o.open_note)}</div>`:''}${congNote(o.id)}${o.price?`<div class="muted">Cheapest window: ${Planner.windows(o.price.hourly.map(v=>v??1e9))[1].join(', ')}</div>`:''}${isSavedStation(o)?'<span class="badge savedflag">Saved</span>':''}${saveStationBtn(o,isCheapestStation(o))}${btn(o)}${edit?stationActs(o,i,x.alts):''}</div>
  ${alts&&!o.pinned?`<details><summary>Other stations for this leg (${x.alts[i].length})</summary>${x.alts[i].filter(a=>a.id!=o.id).map(a=>`<div class="opt"><b>${esc(a.name)}</b> (mile ${a.mile}, ${a.off} mi off route)<br>${addrLine(a)?`<span class="muted">${esc(addrLine(a))}</span><br>`:''}${a.used?badge(a.id)+'<br>':''}
- ${netBits(a)}Arrive ${T(arriveAt(a))} at ${a.arrive_pct}% → ${a.target_pct}% · Leave ${T(altLeave(a))}<br>${a.kwh} kWh · ${stopRateTxt(a)} · $${a.cost.toFixed(2)}${a.rate_est?' (est.)':''}${a.closed_note?`<div class="warnb">🚫 ${esc(a.closed_note)}</div>`:''}${a.warn&&!a.closed?`<div class="warnb">⚠️ ${esc(a.warn)}</div>`:''}${congNote(a.id)}<br>${btn(a)}</div>`).join('')||'<div class="muted">No other stations in range.</div>'}</details>`:''}</div>`).join('');
+ ${netBits(a)}Arrive ${T(arriveAt(a))} at ${a.arrive_pct}% → ${a.target_pct}% · Leave ${T(altLeave(a))}<br>${a.kwh} kWh · ${stopRateTxt(a)} · $${a.cost.toFixed(2)}${a.rate_est?' (est.)':''}${a.closed_note?`<div class="warnb">🚫 ${esc(a.closed_note)}</div>`:''}${a.warn&&!a.closed?`<div class="warnb">⚠️ ${esc(a.warn)}</div>`:''}${congNote(a.id)}<br>${isSavedStation(a)?'<span class="badge savedflag">Saved</span>':''}${saveStationBtn(a,isCheapestStation(a))}${btn(a)}</div>`).join('')||'<div class="muted">No other stations in range.</div>'}</details>`:''}</div>`).join('');
  const tot=`<div class="card"><b>Trip total: est. $${r.total_cost.toFixed(2)}${r.has_est?' (includes estimates)':''}</b> · Arrive ${dest} ~${T(r.arrive_time)} with ~${r.arrive_pct}% battery left<div class="muted">Prices are estimates; confirm in the car before charging.</div></div>`;
  let oth='';if(r.other&&r.other.stops){const x=r.other,n2=nwOf(x),lbl=r.suggest&&x.dep===r.suggest.hour?`at ${fh(x.dep)} (best time)`:r.user_time?`at ${fh(x.dep)} (cheapest)`:$('dep').value.trim()?`at ${fh(x.dep)}`:`now (${fh(x.dep)})`;
   oth=`<div class="card"><details><summary>If you leave ${lbl}: est. $${x.total_cost.toFixed(2)}, ${n2?n2+' stop(s) outside off-peak':'all stops off-peak'}</summary><div class="muted">${summ(x)}</div>${cards(x,false,false)}</details></div>`}
@@ -555,6 +555,53 @@ function mergeNetworkSites(near,pts,cum,prices){if(!routePack||!routePack.statio
 function planArgs(extra){return {start:lastPick&&lastPick.s,dest:lastPick&&lastPick.d,vias:lastPick&&lastPick.vias||[],range:$('rng').value,battery:$('bat').value,kwh_per_mile:$('kpm').value,buffer:$('buf').value,charge_to:$('to').value,max_charge:$('mx').value,finish:$('fin').checked,finish_to:$('finto').value,depart_hour:$('dep').value.trim(),pin:pinSel,first:firstSel,mids:midPins,avoid:avoidIds,allNetworks:!!allNetworks,...extra}}
 function plugshareURL(st){return `https://www.plugshare.com/search?latitude=${(+st.lat).toFixed(5)}&longitude=${(+st.lon).toFixed(5)}`}
 function priceBadge(info){const src=info&&info.source||'unlisted';return `<span class="badge ${src}">${esc(info&&info.badge||'Unlisted')}</span>`}
+const SAVEDST='ttp_saved_stations';
+function loadSavedStations(){const t=LS.get(SAVEDST,[]);return Array.isArray(t)?t:[]}
+function stationIds(st){return [st&&st.id,st&&st.teslaId,st&&st.caId].filter(x=>x!=null&&x!=='').map(String)}
+function isSavedStation(st){if(!st)return false;const ids=new Set(stationIds(st));return loadSavedStations().some(s=>stationIds(s).some(id=>ids.has(id))||(isFinite(+st.lat)&&isFinite(+s.lat)&&hav([+st.lat,+st.lon],[+s.lat,+s.lon])<0.15))}
+function isCheapestStation(st){if(!routePack||!st)return false;const ranked=Chargers.rankStations(routePack.stations,{range:+$('rng').value,kpm:+$('kpm').value,buffer:+$('buf').value,chargeTo:+$('to').value,battery:+$('bat').value,speed:last&&last.ctx&&last.ctx.o.speed||65,dep:last&&last.dep||0,sort:'cheap'});
+ const cheap=ranked.find(s=>s.rate!=null);return !!(cheap&&(sameId(cheap.id,st.id)||sameId(cheap.teslaId,st.id)||sameId(cheap.id,st.teslaId)))}
+function saveStationBtn(st,cheap){const saved=isSavedStation(st);const label=saved?'Saved':cheap?'Save cheapest station':'Save';
+ return `<button type="button" class="sm savebtn${cheap&&!saved?' cheap':''}" data-savestation="${esc(st.id)}">${saved?'★ Saved':'★ '+label}</button>`}
+function stationPriceText(st){if(st.rate!=null)return '$'+(+st.rate).toFixed(2)+'/kWh';
+ if(st.priceInfo&&st.priceInfo.rate!=null)return '$'+(+st.priceInfo.rate).toFixed(2)+'/kWh';
+ if(st.priceInfo&&st.priceInfo.label&&st.priceInfo.label!=='Rate not listed')return st.priceInfo.label;
+ if(st.price&&st.price.hourly){const k=st.price.hourly.filter(x=>x!=null);if(k.length)return '$'+Math.min(...k).toFixed(2)+'/kWh'}
+ return 'Price not listed'}
+function stationOffpeakText(st){const price=st.price||priceForId(st.teslaId||st.id,st);
+ if(price&&price.hourly){const w=Planner.windows(price.hourly.map(v=>v??1e9));if(w&&w[1]&&w[1].length)return 'Cheapest window: '+w[1].join(', ')}
+ if(st.priceInfo&&st.priceInfo.label&&/off-peak|peak/i.test(st.priceInfo.label))return st.priceInfo.label;
+ return ''}
+function stationById(id){const extra=lookupExtra(id);if(extra)return extra;const pools=[];
+ if(last){pools.push(...(last.stops||[]),...(last.sites||[]));(last.alts||[]).forEach(list=>pools.push(...(list||[])))}
+ return pools.find(s=>sameId(s.id,id)||sameId(s.teslaId,id))||null}
+function saveStationById(id){const st=stationById(id);if(!st){showMsg('That station is not on this trip anymore. Plan again, then save it.',true);return}
+ const list=loadSavedStations(),sid0=sid(st.tesla&&st.teslaId?st.teslaId:st.id);
+ const rec={id:sid0,teslaId:st.teslaId||null,name:st.name,address:addrLine(st)||[st.street,st.city,st.state,st.zip].filter(Boolean).join(', ')||st.name,lat:+st.lat,lon:+st.lon,tesla:st.tesla!==false,network:st.tesla===false?(st.networkName||st.network||'Non-Tesla'):'Tesla',price:stationPriceText(st),offpeak:stationOffpeakText(st),saved:new Date().toISOString()};
+ const i=list.findIndex(s=>sameId(s.id,rec.id)||sameId(s.teslaId,rec.id));if(i>=0)list[i]=rec;else list.unshift(rec);
+ LS.set(SAVEDST,list);renderSavedStations();if(routePack)renderAlong();if(last&&last.stops)renderPlan(last);
+ showMsg('Saved '+rec.name+'.',false)}
+function appleAddrURL(addr){return 'https://maps.apple.com/?q='+encodeURIComponent(addr||'')}
+function savedNearRoute(st){if(!last||!last.route||!isFinite(+st.lat))return false;const tr=traceRoute(last.route);const pr=snapRoute(tr.pts,tr.cum,+st.lat,+st.lon);return pr.off<=8}
+function renderSavedStations(){const list=loadSavedStations(),el=$('savedst');if(!el)return;
+ if($('savedstcount'))$('savedstcount').textContent=list.length?`(${list.length})`:'';
+ if(!list.length){el.innerHTML='<div class="muted">No saved charging stations yet. Plan a trip, then tap Save on a station.</div>';return}
+ el.innerHTML=list.map(s=>{const when=s.saved?new Date(s.saved).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+  const near=savedNearRoute(s)?'<span class="badge savedflag">Saved · near this route</span>':'';
+  return `<div class="savedst" data-saved="${esc(s.id)}"><b>${esc(s.name)}</b> ${near}<div class="muted">${esc(s.address||'')}</div>
+  <div>${esc(s.network||'')} · ${esc(s.price||'Price not listed')}</div>
+  ${s.offpeak?`<div class="muted">${esc(s.offpeak)}</div>`:''}
+  <div class="muted">Saved ${esc(when)}</div>
+  <div class="tacts"><button type="button" class="sm" data-addsaved="${esc(s.id)}">Add as stop</button>
+  <a href="${appleAddrURL(s.address||s.name)}" target="_blank" rel="noopener">Open in Maps</a>
+  <button type="button" class="sm del" data-rmsaved="${esc(s.id)}">Remove</button></div></div>`}).join('')}
+function setSavedFolded(folded){folded=!!folded;if($('savedst'))$('savedst').hidden=folded;if($('savedstfold'))$('savedstfold').hidden=folded;
+ if($('savedstbtn')){$('savedstbtn').setAttribute('aria-expanded',folded?'false':'true');const chev=$('savedstbtn').querySelector('.chev');if(chev)chev.textContent=folded?'▸':'▾';if($('savedstword'))$('savedstword').textContent=folded?'Show':'Hide'}}
+if($('savedstbtn'))$('savedstbtn').onclick=()=>setSavedFolded(!$('savedst').hidden);
+if($('savedstfold'))$('savedstfold').onclick=()=>setSavedFolded(true);
+if($('savedst'))$('savedst').addEventListener('click',e=>{const add=e.target.closest('[data-addsaved]'),rm=e.target.closest('[data-rmsaved]');
+ if(add){const s=loadSavedStations().find(x=>sameId(x.id,add.dataset.addsaved));if(!s)return;if(!last||!last.stops){showMsg('Plan a trip first, then add this saved station as a stop.',true);return}addPinned({id:s.id,name:s.name,lat:s.lat,lon:s.lon,tesla:!!s.tesla});return}
+ if(rm){const s=loadSavedStations().find(x=>sameId(x.id,rm.dataset.rmsaved));if(!s)return;if(!confirm('Remove saved station "'+s.name+'"?'))return;LS.set(SAVEDST,loadSavedStations().filter(x=>!sameId(x.id,s.id)));renderSavedStations();if(routePack)renderAlong();if(last&&last.stops)renderPlan(last)}});
 function stationCard(st,cheap){const info=st.priceInfo||{},addr=addrLine(st)||st.street||'';
  const conn=(st.connectors||[]).join(', ')|| (st.tesla?'NACS':'connector unknown');
  const raw=info.raw||st.rawPrice||'';
@@ -564,6 +611,8 @@ function stationCard(st,cheap){const info=st.priceInfo||{},addr=addrLine(st)||st
  <div class="muted">mile ${st.mile} · ${st.off} mi off route · ${st.kw||'?'} kW · ${esc(conn)}${st.eta!=null?' · arrive ~'+ft(st.eta):''}</div>
  ${st.warn?`<div class="warnb">⚠️ ${esc(st.warn)}</div>`:''}
  ${raw?`<div class="muted">API pricing: ${esc(raw)}</div>`:''}
+ ${isSavedStation(st)?'<span class="badge savedflag">Saved</span>':''}
+ ${saveStationBtn(st,cheap)}
  <div class="stacts"><button type="button" class="sm" data-usestop="${esc(st.id)}">Use this stop</button>
  <button type="button" class="sm" data-id="${esc(st.id)}" data-name="${esc(st.name)}">${loadPrices()[st.id]||loadPrices()[st.teslaId]||st.saved||st.builtin?'Edit':'Save'} rate</button>
  <a href="${plugshareURL(st)}" target="_blank" rel="noopener">PlugShare</a>
@@ -604,6 +653,7 @@ if($('netfilters'))$('netfilters').addEventListener('click',e=>{const b=e.target
  if(b.dataset.net){netMode=b.dataset.net;[...$('netfilters').querySelectorAll('[data-net]')].forEach(x=>x.classList.toggle('on',x.dataset.net===netMode));renderAlong()}
  if(b.dataset.sort){sortMode=b.dataset.sort;[...$('netfilters').querySelectorAll('[data-sort]')].forEach(x=>x.classList.toggle('on',x.dataset.sort===sortMode));renderAlong()}});
 if($('alongcard'))$('alongcard').addEventListener('click',e=>{
+ const sav=e.target.closest('[data-savestation]');if(sav){saveStationById(sav.dataset.savestation);return}
  const use=e.target.closest('[data-usestop]');if(use){const st=lookupExtra(use.dataset.usestop);if(!st)return;addPinned({id:sid(st.tesla&&st.teslaId?st.teslaId:st.id),name:st.name,lat:st.lat,lon:st.lon,tesla:!!st.tesla});return}
  const rate=e.target.closest('button[data-id]');if(rate){openPrice(sid(rate.dataset.id),rate.dataset.name);return}
  if(e.target.id==='useallnet'){syncNonTesla(true,true);go()}});
@@ -725,7 +775,7 @@ function removeStop(id){id=sid(id);if(firstSel&&sameId(firstSel.id,id))clearFirs
 function addPinned(site){const rec=siteRec(site);avoidIds=avoidIds.filter(id=>!sameId(id,rec.id));
  if((firstSel&&sameId(firstSel.id,rec.id))||(pinSel&&sameId(pinSel.id,rec.id))||midPins.some(p=>sameId(p.id,rec.id))){showMsg(rec.name+' is already pinned.',false);return}
  midPins.push(rec);scheduleIdeal();go()}
-$('out').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b&&!b.dataset.change&&!b.dataset.remove&&!b.dataset.use)openPrice(sid(b.dataset.id),b.dataset.name);
+$('out').addEventListener('click',e=>{const sav=e.target.closest('[data-savestation]');if(sav){saveStationById(sav.dataset.savestation);return}const b=e.target.closest('button[data-id]');if(b&&!b.dataset.change&&!b.dataset.remove&&!b.dataset.use)openPrice(sid(b.dataset.id),b.dataset.name);
  const r=e.target.closest('button[data-reset]');if(r){resetCharge(r.dataset.reset);return}
  const ch=e.target.closest('button[data-change]');if(ch){const box=$('box'+ch.dataset.change);if(box)box.hidden=!box.hidden;return}
  const rm=e.target.closest('button[data-remove]');if(rm){removeStop(rm.dataset.remove);return}
@@ -938,7 +988,7 @@ migrateHomeLabels();
 renderPlaces();if(!P.get('s'))restoreStart();if(!P.get('s'))freshStart();
 if($('s')&&isHomePlace($('s').value))$('s').value=HOME_LABEL;
 if($('d')&&isHomePlace($('d').value))$('d').value=HOME_LABEL;
-renderTrips();setTripsFolded(tripsAreFolded(),false);
+renderTrips();setTripsFolded(tripsAreFolded(),false);renderSavedStations();setSavedFolded(true);
 let clickAudio=null;
 function pressTarget(el){return el&&el.closest&&el.closest('button, summary, label.chk')}
 function playClick(){try{

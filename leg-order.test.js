@@ -85,7 +85,7 @@ function assertOrder(label, result) {
   await page.goto(base, {waitUntil: 'domcontentloaded'});
   await seed(page);
   await page.reload({waitUntil: 'domcontentloaded'});
-  assert((await page.locator('header .ver').innerText()) === 'v44', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v45', 'version');
   assert(/Garzota/.test(await page.locator('#s').inputValue()), 'empty new trip defaults Start to Home');
 
   const round = await plan(page, 'round');
