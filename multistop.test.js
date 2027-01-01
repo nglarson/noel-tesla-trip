@@ -15,7 +15,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v35', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v36', 'version');
   assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
   assert(await page.locator('header a[href="usage/"]').count() === 0, 'Grok Usage link removed');
   assert(await page.locator('#addvia').count() === 1, 'add stop button');
@@ -36,6 +36,9 @@ function assert(cond, msg) {
   await page.locator('#vias input[data-dwell]').nth(0).fill('2 hours');
   await page.check('#round');
   await page.waitForFunction(() => /Garzota|Valencia/.test(document.getElementById('d').value), {timeout: 5000});
+  assert(await page.locator('#tripsc').evaluate(el => !el.open), 'saved trips collapsed');
+  assert(await page.locator('label[for="dep"]').innerText() === 'Start date & time (leave at)', 'start time label');
+  await page.fill('#dep', '2026-12-28T22:30');
 
   await page.click('#go');
   await page.waitForFunction(() => {
@@ -52,16 +55,30 @@ function assert(cond, msg) {
   assert(/to Riverside/.test(sum), 'second leg');
   assert(/Riverside to/.test(sum), 'return leg');
   assert(/Arrive/.test(sum) && /battery/.test(sum), 'arrival and battery');
+  assert(/10:30 PM/.test(sum), 'leave time uses chosen start: ' + sum.slice(0, 400));
   assert(/Stay 2 h/.test(sum), 'dwell shown');
   assert(await page.locator('table').count() === 0, 'no tables after plan');
   page.once('dialog', d => d.accept('Home loop'));
   await page.click('#save');
   await page.waitForFunction(() => /Home loop/.test(document.getElementById('trips').innerText || ''), {timeout: 5000});
+  await page.locator('#tripsc').evaluate(el => { el.open = true; });
   await page.click('#trips button[data-t="edit"]');
   assert(await page.locator('#vias input[id^="via-"]').count() === 2, 'saved stops restored');
   const restored = await page.locator('#vias input[id^="via-"]').evaluateAll(ns => ns.map(n => n.value));
   assert(/Thousand Oaks/.test(restored[0]) && /Riverside/.test(restored[1]), 'stop order ' + restored.join(' | '));
   assert(await page.locator('#round').isChecked(), 'round trip restored');
+  assert((await page.locator('#dep').inputValue()) === '2026-12-28T22:30', 'start time restored');
+  await page.fill('#tname', 'Home loop evening');
+  await page.click('#go');
+  await page.waitForFunction(() => {
+    const out = document.getElementById('out');
+    const msg = document.getElementById('msg');
+    return (out && /Trip total/.test(out.innerText)) || (msg && msg.className === 'warnb' && msg.textContent);
+  }, {timeout: 120000});
+  await page.click('[data-act="save"]');
+  await page.waitForFunction(() => /Updated/.test(document.getElementById('trips').innerText || ''), {timeout: 5000});
+  await page.locator('#tripsc').evaluate(el => { el.open = true; });
+  assert(/Home loop evening/.test(await page.locator('#trips').innerText()), 'save changes kept the edited trip');
 
   await page.screenshot({path: '/opt/cursor/artifacts/multistop_plan_mobile.png', fullPage: false});
   await page.locator('#sum').scrollIntoViewIfNeeded();

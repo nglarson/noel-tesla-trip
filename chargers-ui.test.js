@@ -15,7 +15,9 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v35', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v36', 'version');
+  assert(await page.locator('#tripsc').evaluate(el => !el.open), 'saved trips collapsed');
+  assert(await page.locator('#dep').getAttribute('type') === 'datetime-local', 'start date time picker');
   assert((await page.locator('header').innerText()).includes('EV Trip Planner'), 'renamed header');
   assert((await page.title()) === 'EV Trip Planner', 'renamed title');
   assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
@@ -25,7 +27,7 @@ function assert(cond, msg) {
 
   await page.fill('#s', 'Baker, CA');
   await page.fill('#d', 'St. George, UT');
-  await page.fill('#dep', '10:30 PM');
+  await page.fill('#dep', '2026-12-28T22:30');
   await page.click('#go');
   await page.waitForFunction(() => {
     const msg = document.getElementById('msg');
