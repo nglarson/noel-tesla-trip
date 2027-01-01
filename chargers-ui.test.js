@@ -18,6 +18,9 @@ function assert(cond, msg) {
   assert((await page.locator('header .ver').innerText()) === 'v36', 'version');
   assert(await page.locator('#tripsc').evaluate(el => !el.open), 'saved trips collapsed');
   assert(await page.locator('#dep').getAttribute('type') === 'datetime-local', 'start date time picker');
+  assert(await page.locator('#nontesla').count() === 1, 'non-tesla toggle');
+  assert(!(await page.locator('#nontesla').isChecked()), 'non-tesla off by default');
+  assert(/Include non-Tesla stations/.test(await page.locator('label.chk:has(#nontesla)').innerText()), 'non-tesla label');
   assert((await page.locator('header').innerText()).includes('EV Trip Planner'), 'renamed header');
   assert((await page.title()) === 'EV Trip Planner', 'renamed title');
   assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
@@ -70,6 +73,32 @@ function assert(cond, msg) {
   await saveBtn.click();
   assert(await page.locator('#dlg').evaluate(d => d.open), 'rate dialog opens');
   await page.click('#pcancel');
+
+  await page.fill('#s', 'Valencia, CA');
+  await page.fill('#d', 'Orem, UT');
+  await page.check('#nontesla');
+  await page.click('#go');
+  await page.waitForFunction(() => {
+    const msg = document.getElementById('msg');
+    const out = document.getElementById('out');
+    const along = document.getElementById('alongmsg');
+    const done = out && /Trip total/.test(out.innerText || '');
+    const searched = along && /station\(s\)|failed|unavailable/i.test(along.textContent || '');
+    return done && searched && !(msg && /Planning|Searching/.test(msg.textContent || ''));
+  }, {timeout: 120000});
+  const planned = await page.locator('#out').innerText();
+  assert(/Stop 1:/.test(planned), 'long trip still plans charging stops: ' + planned.slice(0, 300));
+  assert(/Price not listed|\/kWh|\/min/.test(planned), 'planned stops show a price or Price not listed: ' + planned.slice(0, 400));
+  assert(await page.locator('#alongcard').isVisible(), 'charger search still visible');
+  assert(/Chargers along this route/.test(await page.locator('#sum').innerText()), 'charger search jump is easy to find');
+  page.once('dialog', d => d.accept('Baker non-Tesla'));
+  await page.click('#save');
+  await page.waitForFunction(() => /Baker non-Tesla/.test(document.getElementById('trips').innerText || ''), {timeout: 5000});
+  await page.reload({waitUntil: 'domcontentloaded'});
+  assert(await page.locator('#nontesla').isChecked(), 'non-tesla remembered on the phone');
+  await page.locator('#tripsc').evaluate(el => { el.open = true; });
+  await page.click('#trips button[data-t="edit"]');
+  assert(await page.locator('#nontesla').isChecked(), 'saved trip restored non-tesla toggle');
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
   assert(!overflow, 'mobile layout overflow');

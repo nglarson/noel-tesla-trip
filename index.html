@@ -27,6 +27,8 @@
 <div class="muted">Add places between Start and Destination, such as a friend's house. Each stop can be moved up or down, and you can enter how long you will stay.</div>
 <label for="d">Destination</label><input id="d" value="Orem, UT" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="City or full street address"><div class="places" id="places-d"></div><div id="ds" class="sug"></div>
 <label class="chk"><input type="checkbox" id="round"> Round trip: end back at Home</label>
+<label class="chk"><input type="checkbox" id="nontesla"> Include non-Tesla stations</label>
+<div class="muted">Off unless you turn it on. When on, Plan trip can use non-Tesla DC fast chargers as well as Superchargers and still picks the cheapest plan. After you plan, Chargers along this route lists Tesla and non-Tesla stations with prices.</div>
 <label for="first">First charging stop</label>
 <input id="first" placeholder="Optional — search a city or Supercharger" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
 <div id="firsts" class="sug"></div>
@@ -50,10 +52,10 @@
 <label class="chk"><input type="checkbox" id="fin"> Finish at a Supercharger near my destination</label>
 <div id="finrow"><label>Charge there to %</label><input id="finto" type="number" value="80" min="10" max="100"></div>
 <button id="go">Plan trip</button><div id="msg" class="muted"></div><button type="button" id="save" hidden>💾 Save trip</button></div>
-<div id="map"></div><div id="sum"></div><div id="out"></div>
+<div id="map"></div><div id="sum"></div>
 <div class="card" id="alongcard" hidden>
 <b>Chargers along this route</b>
-<div class="muted">Tesla Superchargers and non-Tesla DC fast chargers within about 8 miles of the planned route. Cheapest first. Saved rates beat reported API prices; network estimates are labeled.</div>
+<div class="muted">Tesla Superchargers and non-Tesla DC fast chargers within about 8 miles of the planned route. Cheapest first. This list stays available whether or not non-Tesla stations are included in the plan.</div>
 <div class="filters" id="netfilters">
 <button type="button" class="sm chip on" data-net="all">All networks</button>
 <button type="button" class="sm chip" data-net="tesla">Tesla only</button>
@@ -65,6 +67,7 @@
 <div id="compare"></div>
 <div id="along"></div>
 </div>
+<div id="out"></div>
 <div class="card" id="ratecard"><b>Rate reference</b> <span class="muted">(saved rates can be edited)</span>
 <div class="muted">Every station with a known rate, including saved non-Tesla rates. Estimates are marked. Confirm the price in the car before charging.</div>
 <div id="rates"><div class="muted">Loading…</div></div></div>
