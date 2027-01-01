@@ -15,7 +15,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v39', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v40', 'version');
   assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
   assert(await page.locator('header a[href="usage/"]').count() === 0, 'Grok Usage link removed');
   assert(await page.locator('#addvia').count() === 1, 'add stop button');
@@ -38,7 +38,7 @@ function assert(cond, msg) {
   await page.locator('#vias input[data-dwell]').nth(0).fill('2 hours');
   await page.check('#round');
   await page.waitForFunction(() => document.getElementById('d').value === '22966 Garzota Dr, Valencia, CA 91354', {timeout: 5000});
-  assert(await page.locator('#tripsc').evaluate(el => !el.open), 'saved trips collapsed');
+  assert(await page.locator('#trips').isHidden(), 'saved trips collapsed');
   assert(await page.locator('label[for="dep"]').innerText() === 'Start date & time (leave at)', 'start time label');
   await page.fill('#dep', '2026-12-28T22:30');
 
@@ -66,7 +66,7 @@ function assert(cond, msg) {
   await page.waitForFunction(() => /Home loop/.test(document.getElementById('trips').innerText || ''), {timeout: 5000});
   assert(/22966 Garzota Dr, Valencia, CA 91354/.test(await page.locator('#trips').innerText()), 'saved trip shows Valencia Home');
   assert(!/Rancho Santa Clarita/.test(await page.locator('#trips').innerText()), 'saved trip hides geocoder city');
-  await page.locator('#tripsc').evaluate(el => { el.open = true; });
+  await page.click('#tripsbtn');
   await page.click('#trips button[data-t="edit"]');
   assert(await page.locator('#vias input[id^="via-"]').count() === 2, 'saved stops restored');
   const restored = await page.locator('#vias input[id^="via-"]').evaluateAll(ns => ns.map(n => n.value));
@@ -82,7 +82,7 @@ function assert(cond, msg) {
   }, {timeout: 120000});
   await page.click('[data-act="save"]');
   await page.waitForFunction(() => /Updated/.test(document.getElementById('trips').innerText || ''), {timeout: 5000});
-  await page.locator('#tripsc').evaluate(el => { el.open = true; });
+  await page.click('#tripsbtn');
   assert(/Home loop evening/.test(await page.locator('#trips').innerText()), 'save changes kept the edited trip');
 
   await page.screenshot({path: '/opt/cursor/artifacts/multistop_plan_mobile.png', fullPage: false});
