@@ -15,7 +15,9 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v32', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v33', 'version');
+  assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
+  assert(await page.locator('header a[href="usage/"]').count() === 0, 'Grok Usage link removed');
   assert(await page.locator('#addvia').count() === 1, 'add stop button');
   assert(await page.locator('#round').count() === 1, 'round trip toggle');
   assert(await page.locator('table').count() === 0, 'no tables');
