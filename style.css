@@ -27,6 +27,7 @@ button.ghost{background:#e5e7eb;color:#111}
 .dwellrow span,.via span{font-size:15px;color:#333}
 .via .viaacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .via .viaacts button{width:auto;min-height:44px;margin:0;padding:10px 12px;font-size:15px}
+.startline{margin:6px 0 4px;font-size:15px}
 .timeline{margin:6px 0 4px;font-size:14px;line-height:1.45}
 .leg{border-top:1px solid #eee;padding:8px 0}
 .leg:first-child{border-top:0}

@@ -146,7 +146,7 @@ async function geocode1(q){
  const j=await r.json();if(!Array.isArray(j))throw 'Address search failed';
  return j.map(x=>({name:x.display_name,lat:+x.lat,lon:+x.lon}))}
 const pick={},debT={},sugGen={};
-function choosePlace(k,x){const name=homeLabel(x)||x.name;$(k).value=name;pick[k]={lat:+x.lat,lon:+x.lon,name,q:name};$(k+'s').innerHTML='';
+function choosePlace(k,x){const name=homeLabel(x)||x.name;$(k).value=name;pick[k]={lat:+x.lat,lon:+x.lon,name,q:name};$(k+'s').innerHTML='';if(k==='s')rememberStart();
  if(String(k).startsWith('via-')){const v=viaStops.find(s=>viaKey(s.id)===k);if(v)v.text=name}scheduleIdeal(400)}
 async function resolve(k){const v=$(k).value;if(pick[k]&&pick[k].q==v){$(k+'s').innerHTML='';return pick[k]}
  const g=await geocode(v);if(!g.length)throw 'Address not found: '+v;choosePlace(k,g[0]);showAlt(k,g);return pick[k]}
@@ -228,9 +228,12 @@ bindViaInputs();
 if($('round'))$('round').onchange=()=>{if(!$('round').checked){scheduleIdeal(400);return}
  const h=loadPlaces().home;if(!h){$('round').checked=false;showMsg('Set Home first, then turn on Round trip.',true);return}
  applyPlace('d',h);scheduleIdeal(400)};
+$('s').addEventListener('input',rememberStart);
 $('d').addEventListener('input',()=>{if($('round')&&$('round').checked){const h=loadPlaces().home;if(!h||$('d').value!==h.name)$('round').checked=false}});
 function applyPlace(k,pl){if(!pl)return;choosePlace(k,{name:pl.name,lat:+pl.lat,lon:+pl.lon})}
-function freshStart(){const h=loadPlaces().home;if(!h)return;applyPlace('s',h)}
+function freshStart(){const h=loadPlaces().home;if(!h||!$('s')||$('s').value.trim())return;applyPlace('s',h)}
+function rememberStart(){try{sessionStorage.setItem('ttp_start',$('s').value)}catch(e){}}
+function restoreStart(){try{const v=sessionStorage.getItem('ttp_start');if(v&&v.trim())$('s').value=v}catch(e){}}
 async function placeFromField(k){const v=$(k).value.trim();if(!v)throw 'Type an address first.';
  if(pick[k]&&pick[k].q===$(k).value)return pick[k];const g=await geocode(v);if(!g.length)throw 'Address not found: '+v;choosePlace(k,g[0]);return pick[k]}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-useplace],[data-clearplace],[data-sethome],[data-saveplace]');if(!b)return;
@@ -326,6 +329,8 @@ function snapVias(pts,cum,vias){let after=0;return (vias||[]).map(v=>{const pr=s
  return {name:v.name,lat:v.lat,lon:v.lon,dwell:+v.dwell||0,chargeHere:!!v.chargeHere,chargeTo:v.chargeTo!=null?+v.chargeTo:null,mile,off:+pr.off.toFixed(1)}})}
 function sameStop(a,b){if(!a||!b)return false;if(isHomePlace(a)&&isHomePlace(b))return true;return isFinite(+a.lat)&&isFinite(+b.lat)&&hav([+a.lat,+a.lon],[+b.lat,+b.lon])<0.15}
 function dropTrailingDest(vias,dest){const out=(vias||[]).slice();while(out.length&&sameStop(out[out.length-1],dest))out.pop();return out}
+function dropLeadingStart(vias,start){const out=(vias||[]).slice();while(out.length&&sameStop(out[0],start))out.shift();return out}
+function driveLegs(legs){return (legs||[]).filter(l=>l&&+l.miles>=0.05&&!sameStop({name:l.from},{name:l.to}))}
 function markVias(pts,cum,vias,hopMiles){const snapped=snapVias(pts,cum,vias);
  if(hopMiles&&hopMiles.length===(vias||[]).length+1){let acc=0;return snapped.map((v,i)=>{acc+=hopMiles[i];return {...v,mile:+acc.toFixed(1)}})}
  let prev=0;return snapped.map(v=>{let mile=+v.mile;if(!(mile>prev+0.2))mile=prev+0.3;prev=mile;return {...v,mile:+mile.toFixed(1)}})}
@@ -346,10 +351,11 @@ function buildLegs(ctx,R){const marks=[{name:ctx.start&&ctx.start.name||'Start',
   if(end.chargeHere&&end.chargeTo!=null){soc=clampSoc(Math.max(soc,+end.chargeTo||0));depart=Math.round(soc)}
   legs.push({from:marks[i-1].name,to:end.name,miles:+Math.max(0,end.mile-marks[i-1].mile).toFixed(1),drive_h:+(Math.max(0,end.mile-marks[i-1].mile)/(ctx.speed||60)).toFixed(2),arrive_time:t,arrive_pct:arrive,depart_pct:depart,dwell:+end.dwell||0,charges,chargeHere:!!end.chargeHere,stop:i<marks.length-1});
   t+=+end.dwell||0}
- return legs}
-function legsHtml(legs){if(!legs||!legs.length)return '';
- const timeline=legs.length?`<div class="muted">Trip order</div><div class="timeline">${legs.map((l,i)=>`<div>${i+1}. ${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))} · arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?` · leave ~${l.depart_pct}%`:''}</div>`).join('')}</div>`:'';
- return `<div class="card"><b>Legs</b>${timeline}${legs.map(l=>`<div class="leg"><b>${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))}</b><br>${l.miles} mi · ~${l.drive_h} h driving<br>Arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?`<br>Leave at ~${l.depart_pct}%${l.chargeHere&&l.depart_pct>l.arrive_pct?' after charging here':''}`:''}${l.dwell?`<br>Stay ${+l.dwell} h, then continue`:''}${l.charges.length?l.charges.map(c=>`<div class="muted">Charge at ${esc(c.name)} · arrive ${ft(c.eta_abs!=null?c.eta_abs:c.eta)} · $${(+c.cost).toFixed(2)}</div>`).join(''):'<div class="muted">No charging stop needed on this leg.</div>'}</div>`).join('')}</div>`}
+ return driveLegs(legs)}
+function legsHtml(legs,start){legs=driveLegs(legs);if(!legs.length)return '';
+ const head=start?`<div class="startline"><b>Start: ${esc(shortPlace(start.name))}</b>, leave ${Math.round(start.batt)}%${start.when?` · ${esc(start.when)}`:''}</div>`:'';
+ const timeline=`<div class="muted">Trip order</div><div class="timeline">${legs.map((l,i)=>`<div>Leg ${i+1}: ${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))} · arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?` · leave ~${l.depart_pct}%`:''}</div>`).join('')}</div>`;
+ return `<div class="card"><b>Legs</b>${head}${timeline}${legs.map((l,i)=>`<div class="leg"><b>Leg ${i+1}: ${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))}</b><br>${l.miles} mi · ~${l.drive_h} h driving<br>Arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?`<br>Leave at ~${l.depart_pct}%${l.chargeHere&&l.depart_pct>l.arrive_pct?' after charging here':''}`:''}${l.dwell?`<br>Stay ${+l.dwell} h, then continue`:''}${l.charges.length?l.charges.map(c=>`<div class="muted">Charge at ${esc(c.name)} · arrive ${ft(c.eta_abs!=null?c.eta_abs:c.eta)} · $${(+c.cost).toFixed(2)}</div>`).join(''):'<div class="muted">No charging stop needed on this leg.</div>'}</div>`).join('')}</div>`}
 async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm=+p.kwh_per_mile||.3,buf=+p.buffer,chg=+p.charge_to,max=+p.max_charge||90;
  const bad=[];const num=(v,lo,hi,nm)=>{if(!isFinite(v)||v<lo||v>hi)bad.push(`${nm} must be ${lo}–${hi}`)};
  num(rng,50,600,'Range at 100%');num(batt,1,100,'Battery now %');num(kpm,0.1,1,'kWh / mile');num(buf,0,50,'Min. battery at each stop %');num(chg,20,100,'Charge to %');
@@ -358,7 +364,7 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
  if(buf>=batt)return {error:`Min. battery at each stop (${buf}%) is at or above your current battery (${batt}%). Try 10–20%. To charge at your destination, use the Finish at a Supercharger option.`,sites:[]};
  const parsed=parseDepart(p.depart_hour);if(!parsed)return {error:'Start date and time not understood. Pick a date and time, or leave it blank for now.',sites:[]};
  const dep=parsed.hour;tripStart=parsed.date;
- const vias=dropTrailingDest((p.vias||[]).filter(v=>v&&v.lat!=null&&v.lon!=null),b);
+ const vias=dropLeadingStart(dropTrailingDest((p.vias||[]).filter(v=>v&&v.lat!=null&&v.lon!=null),b),a);
  const direct=await osrmRoute([a,...vias,b]);
  const wants=[];
  const addWant=(p0,role)=>{if(!p0||p0.id==null)return;const raw=SITES.find(s=>sameId(s[0],p0.id));
@@ -487,7 +493,7 @@ function renderPlan(r){ensureMap();tripStart=r.dep_date||(parseDepart($('dep').v
  <div class="muted">Leave time and Charge to % set the same stop. The last one you edit wins. Reset returns that stop to automatic.</div>
  <div class="muted">${r.sites.length} ${allNetworks?'chargers':'Superchargers'} within 5 mi of route. Green = planned stop · Purple = you've charged there.</div>
  <button type="button" class="sm" id="alongjump">Chargers along this route</button>
- <div class="muted">Tesla and non-Tesla DC fast chargers, cheapest first, with prices when known.</div></div>${legsHtml(r.legs)}`;
+ <div class="muted">Tesla and non-Tesla DC fast chargers, cheapest first, with prices when known.</div></div>${legsHtml(r.legs,{name:homeLabel(s)||s.name||$('s').value,batt:+$('bat').value,when:r.dep!=null?ft(r.dep):''})}`;
  const rateTxt=o=>o.bands&&o.bands.length>1?o.bands.map(b=>`$${b.rate.toFixed(2)}/kWh`).join(' then '):o.rate_est?`<span class="unk">~$${o.rate.toFixed(2)}/kWh (estimate)</span>`:o.rate_outside?`<span class="unk">≥$${o.rate.toFixed(2)}/kWh (your off-peak rate; likely higher now)</span>`:`$${o.rate.toFixed(2)}/kWh`;
  const stopRateTxt=o=>{const extra=lookupExtra(o.id),info=o.priceInfo||(extra&&extra.priceInfo),perMin=o.perMin!=null?o.perMin:(extra&&extra.parsed&&extra.parsed.perMin);
   if(o.tesla===false||(extra&&extra.tesla===false)){
@@ -810,11 +816,11 @@ function startEdit(id){const x=fillTrip(id);if(!x)return;editingId=id;$('tname')
  last=null;planKey=null;$('save').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';
  showMsg('Opened in the form. Change anything, tap Plan trip, then Save changes.',false);renderTrips();
  if($('editbar').scrollIntoView)$('editbar').scrollIntoView({block:'start'})}
-function stopEdit(){editingId=null;$('editbar').hidden=true;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;freshStart();showMsg('Stopped editing. Save trip will create a new one.',false);$('save').hidden=!(last&&last.stops);renderTrips()}
+function stopEdit(){editingId=null;$('editbar').hidden=true;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;$('s').value='';try{sessionStorage.removeItem('ttp_start')}catch(e){}freshStart();rememberStart();showMsg('Stopped editing. Save trip will create a new one.',false);$('save').hidden=!(last&&last.stops);renderTrips()}
 let flashId=null,flashWord='',flashSet=new Set();
 function formatWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(+d))return String(iso).slice(0,16).replace('T',' ');
  return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
-function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;ensureMap();layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;if($('dep'))$('dep').value='';freshStart();scheduleIdeal(400);renderTrips();setTripsFolded(true);
+function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;ensureMap();layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;if($('dep'))$('dep').value='';$('s').value='';try{sessionStorage.removeItem('ttp_start')}catch(e){}freshStart();rememberStart();scheduleIdeal(400);renderTrips();setTripsFolded(true);
  const sc=$('tripsc');if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'})}
 async function persistStops(){syncViaFromDom();if(!viaStops.length)return;await resolveVias();
  const places=loadPlaces();let ch=false;viaStops.forEach(v=>{if(!v.label)return;const loc=pick[viaKey(v.id)];if(!loc)return;
@@ -925,7 +931,7 @@ function migrateHomeLabels(){loadPlaces();rewriteGeoCache();
 writeCar(savedCar());
 syncNonTesla(!!LS.get(NETKEY,false),false);
 migrateHomeLabels();
-renderPlaces();if(!P.get('s'))freshStart();
+renderPlaces();if(!P.get('s'))restoreStart();if(!P.get('s'))freshStart();
 if($('s')&&isHomePlace($('s').value))$('s').value=HOME_LABEL;
 if($('d')&&isHomePlace($('d').value))$('d').value=HOME_LABEL;
 renderTrips();setTripsFolded(tripsAreFolded(),false);
