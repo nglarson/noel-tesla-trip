@@ -15,9 +15,10 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v32', 'version');
-  assert(await page.locator('a[href="pool/"]').count() === 1, 'Pool Care link');
-  assert(await page.locator('a[href="usage/"]').count() === 1, 'Grok Usage link');
+  assert((await page.locator('header .ver').innerText()) === 'v33', 'version');
+  assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
+  assert(await page.locator('header a[href="usage/"]').count() === 0, 'Grok Usage link removed');
+  assert(/Powered by/.test(await page.locator('header .by').innerText()) && /GitHub/.test(await page.locator('header .by').innerText()), 'GitHub credit remains');
   assert(await page.locator('table').count() === 0, 'no tables on mobile');
 
   await page.fill('#s', 'Baker, CA');
