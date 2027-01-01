@@ -180,12 +180,72 @@
     return 'about ' + whole + ' days';
   }
 
+  function parseTimeMs(value) {
+    if (typeof value === 'number' && isFinite(value)) return value;
+    if (typeof value !== 'string' || !value) return NaN;
+    const ms = Date.parse(value);
+    return isFinite(ms) ? ms : NaN;
+  }
+
+  function isStaleWeeklyReading(ts, nowMs) {
+    return !(typeof ts === 'number' && isFinite(ts)) || ts < lastWeeklyResetMs(nowMs);
+  }
+
+  function formatUpdatedAutomatically(ts) {
+    const stamp = new Intl.DateTimeFormat('en-US', {
+      timeZone: PT,
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit'
+    }).format(new Date(ts));
+    return 'Updated automatically ' + stamp;
+  }
+
+  function autoHistoryEntries(data) {
+    const rows = data && Array.isArray(data.history) ? data.history : [];
+    return rows.map(function (row, i) {
+      const ts = parseTimeMs(row && row.at);
+      const weeklyPct = row && typeof row.weeklyPercentUsed === 'number' ? row.weeklyPercentUsed : null;
+      return {
+        id: 'auto-' + i + '-' + ts,
+        ts: ts,
+        weeklyPct: weeklyPct,
+        botPct: row && typeof row.grokBotPercent === 'number' ? row.grokBotPercent : null,
+        buildPct: row && typeof row.grokBuildPercent === 'number' ? row.grokBuildPercent : null,
+        extraUsd: row && typeof row.additionalUsageThisMonthUsd === 'number' ? row.additionalUsageThisMonthUsd : null,
+        source: 'auto'
+      };
+    }).filter(function (e) { return isFinite(e.ts); });
+  }
+
+  function currentAutoEntry(data) {
+    if (!data || typeof data !== 'object') return null;
+    const ts = parseTimeMs(data.updatedAt);
+    if (!isFinite(ts)) return null;
+    return {
+      id: 'auto-current-' + ts,
+      ts: ts,
+      weeklyPct: typeof data.weeklyPercentUsed === 'number' ? data.weeklyPercentUsed : null,
+      botPct: typeof data.grokBotPercent === 'number' ? data.grokBotPercent : null,
+      buildPct: typeof data.grokBuildPercent === 'number' ? data.grokBuildPercent : null,
+      extraUsd: typeof data.additionalUsageThisMonthUsd === 'number' ? data.additionalUsageThisMonthUsd : null,
+      creditsLeftUsd: typeof data.additionalCreditsLeftUsd === 'number' ? data.additionalCreditsLeftUsd : null,
+      plan: typeof data.plan === 'string' ? data.plan : null,
+      source: 'auto'
+    };
+  }
+
+  function newestEntry(entries) {
+    return (entries || []).slice().sort(function (a, b) { return b.ts - a.ts; })[0] || null;
+  }
+
   function forecast(entries, nowMs) {
     const inCycle = cycleEntries(entries, nowMs);
     if (!inCycle.length) {
       return {
         kind: 'none',
-        text: 'Enter this week\'s weekly percent to see a pace estimate.'
+        text: 'A weekly percent from this week is needed to see a pace estimate.'
       };
     }
 
@@ -202,7 +262,7 @@
         return {
           kind: 'too-soon',
           currentPct: currentPct,
-          text: 'It is too soon after the Tuesday reset to estimate a pace. Check again after a little more time has passed. This is an estimate from the numbers you typed.'
+          text: 'It is too soon after the Tuesday reset to estimate a pace. Check again after a little more time has passed. This is an estimate from the saved numbers.'
         };
       }
       rate = currentPct / elapsedDays;
@@ -216,7 +276,7 @@
           return {
             kind: 'too-soon',
             currentPct: currentPct,
-            text: 'It is too soon after the Tuesday reset to estimate a pace. Check again after a little more time has passed. This is an estimate from the numbers you typed.'
+            text: 'It is too soon after the Tuesday reset to estimate a pace. Check again after a little more time has passed. This is an estimate from the saved numbers.'
           };
         }
         rate = currentPct / fromStart;
@@ -231,7 +291,7 @@
 
     const daysFromLatestToReset = Math.max(0, (next - latest.ts) / MS_DAY);
     const projected = currentPct + rate * daysFromLatestToReset;
-    const estimateNote = ' This is an estimate from the numbers you typed.';
+    const estimateNote = ' This is an estimate from the saved numbers.';
 
     if (currentPct >= 100) {
       return {
@@ -240,7 +300,7 @@
         rate: rate,
         projected: projected,
         basis: basis,
-        text: 'The weekly numbers you typed are already at 100%. The included weekly usage resets Tuesday at 12:48 PM Pacific.' + estimateNote
+        text: 'The saved weekly numbers are already at 100%. The included weekly usage resets Tuesday at 12:48 PM Pacific.' + estimateNote
       };
     }
 
@@ -283,6 +343,12 @@
     countdownParts: countdownParts,
     formatCountdown: formatCountdown,
     formatDaysRemaining: formatDaysRemaining,
+    parseTimeMs: parseTimeMs,
+    isStaleWeeklyReading: isStaleWeeklyReading,
+    formatUpdatedAutomatically: formatUpdatedAutomatically,
+    autoHistoryEntries: autoHistoryEntries,
+    currentAutoEntry: currentAutoEntry,
+    newestEntry: newestEntry,
     formatPacific: formatPacific,
     formatUtc: formatUtc,
     barTone: barTone,

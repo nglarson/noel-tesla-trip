@@ -1,0 +1,16 @@
+{
+  "updatedAt": "2026-12-31T17:35:00-08:00",
+  "weeklyPercentUsed": 19.5,
+  "weeklyResetsAt": "2027-01-05T12:48:00-08:00",
+  "plan": "Premium",
+  "additionalCreditsLeftUsd": 0,
+  "grokBotPercent": null,
+  "grokBuildPercent": null,
+  "additionalUsageThisMonthUsd": null,
+  "history": [
+    {
+      "at": "2026-12-31T17:35:00-08:00",
+      "weeklyPercentUsed": 19.5
+    }
+  ]
+}
