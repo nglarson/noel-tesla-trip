@@ -17,6 +17,8 @@ function penaltyRate(near){const v=[];near.forEach(s=>{if(s.price){const k=s.pri
 // Calibrated to Noel's real sessions (1.5-3.4 kWh/min). Tesla curve: full power to ~50%, tapering to ~45% at 80%, ~15% at 100%.
 // kw: site max (V2 150 / V3 250). +3 min per stop for parking/plug-in.
 const SPEED_F=1.3; // OSRM demo durations average ~56 mph on I-15; real Tesla trips run ~73 mph
+function dwellBetween(o,a,b){let d=0;for(const v of (o&&o.vias)||[]){const m=+v.mile;if(m>a+0.2&&m<b-0.2)d+=Math.max(0,+v.dwell||0)}return d}
+function hopH(o,from,to){return dwellBetween(o,from,to)+Math.max(0,to-from)/(o.speed||60)}
 function kwAt(soc,P){return soc<50?P:soc<80?P*(1-.55*(soc-50)/30):P*(.45-.3*(soc-80)/20)}
 const CUM=[0];for(let i=0;i<1000;i++)CUM.push(CUM[i]+0.1/kwAt(i/10+.05,1)); // time per (kWh/%) at P=1, 0.1% steps
 const cumAt=x=>{x=Math.max(0,Math.min(100,x))*10;const i=Math.min(999,Math.floor(x));return CUM[i]+(CUM[i+1]-CUM[i])*(x-i)};
@@ -64,25 +66,25 @@ function optimize(near,o){if(o&&o.locks&&o.locks.length)return optimizeLocked(ne
   if(best.get(x.node+':'+x.lvl)!==x)continue;
   if(x.node==='D'){done=x;break}
   const reach=x.mile+(x.soc-buf)/100*rng;
-  if(reach>=goal){if(pin){const s=pin.site;if(s.mile>x.mile+0.2){const arr=x.soc-(s.mile-x.mile)/rng*100,eta=x.t+(s.mile-x.mile)/speed,same=fin&&fin.site.id===s.id;
+  if(reach>=goal){if(pin){const s=pin.site;if(s.mile>x.mile+0.2){const arr=x.soc-(s.mile-x.mile)/rng*100,eta=x.t+hopH(o,x.mile,s.mile),same=fin&&fin.site.id===s.id;
     let dist=pin.toDest;if(fin&&!same){const gap=fin.site.mile-s.mile;dist=gap>0.5?gap:(pin.toFinish!=null?pin.toFinish:Math.max(fin.toDest,0))}
     const need=buf+Math.max(0,dist)/rng*100;
     if(!(need<=100))pinBlock='far';else{let L=pinTarget(need,o,MX);if(L==null)pinBlock='far';else{if(arr>=L)L=arr;
      const kwh=Math.max(0,L-arr)/100*cap,r=rateAt(s,eta,pen),c=kwh*r.rate,ch=chargeHours(kwh,arr,L,s.kw),t2=eta+ch;
      if(!isOpen(s,eta,t2)){if(!pinBlock)pinBlock='hours'}
-     else if(!fin||same){const tt=t2+dist/speed,soc=L-dist/rng*100,over=OVERCAP*Math.max(0,kwh>0?L-MX:0),score=x.score-TIME_W*(x.t-dep)+c+(r.outside?OUT_W*kwh:0)+(r.est?EST_W*kwh:0)+STOP_PENALTY+STOP_HR*STOP_OVH+over+TIME_W*(tt-dep);
+     else if(!fin||same){const tt=t2+hopH(o,s.mile,s.mile+dist),soc=L-dist/rng*100,over=OVERCAP*Math.max(0,kwh>0?L-MX:0),score=x.score-TIME_W*(x.t-dep)+c+(r.outside?OUT_W*kwh:0)+(r.est?EST_W*kwh:0)+STOP_PENALTY+STOP_HR*STOP_OVH+over+TIME_W*(tt-dep);
       push({node:'D',lvl:0,mile:total,t:tt,cost:x.cost+c,n:x.n+1,score,stop:null,par:{par:x,stop:{s,arr,L,kwh,eta,ch,r,c,pinned:true}},soc})}
-     else{const fs=fin.site,arr2=L-dist/rng*100,eta2=t2+dist/speed;
+     else{const fs=fin.site,arr2=L-dist/rng*100,eta2=t2+hopH(o,s.mile,s.mile+dist);
       if(arr2<buf-0.2)pinBlock='far';else{const L2=Math.max(fin.to,arr2),kwh2=Math.max(0,L2-arr2)/100*cap,r2=rateAt(fs,eta2,pen),c2=kwh2*r2.rate,ch2=chargeHours(kwh2,arr2,L2,fs.kw),t3=eta2+ch2;
-       if(!isOpen(fs,eta2,t3)){if(!pinBlock)pinBlock='hours'}else{const tt=t3+fin.toDest/speed,soc=L2-fin.toDest/rng*100,over=OVERCAP*Math.max(0,kwh>0?L-MX:0);
+       if(!isOpen(fs,eta2,t3)){if(!pinBlock)pinBlock='hours'}else{const tt=t3+hopH(o,fs.mile,total),soc=L2-fin.toDest/rng*100,over=OVERCAP*Math.max(0,kwh>0?L-MX:0);
         const scorePin=x.score-TIME_W*(x.t-dep)+c+(r.outside?OUT_W*kwh:0)+(r.est?EST_W*kwh:0)+STOP_PENALTY+STOP_HR*STOP_OVH+over+TIME_W*(t2-dep),score=scorePin-TIME_W*(t2-dep)+c2+(r2.outside?OUT_W*kwh2:0)+TIME_W*(tt-dep);
         push({node:'D',lvl:0,mile:total,t:tt,cost:x.cost+c+c2,n:x.n+2,score,stop:null,par:{par:{par:x,stop:{s,arr,L,kwh,eta,ch,r,c,pinned:true}},stop:{s:fs,arr:arr2,L:L2,kwh:kwh2,eta:eta2,ch:ch2,r:r2,c:c2,final:true}},soc})}}}}}}}
-  else if(!fin){const tt=x.t+(total-x.mile)/speed;push({node:'D',lvl:0,mile:total,t:tt,cost:x.cost,n:x.n,score:x.score-TIME_W*(x.t-dep)+TIME_W*(tt-dep),stop:null,par:x,soc:x.soc-(total-x.mile)/rng*100});}
-   else{const s=fin.site,arr=x.soc-(s.mile-x.mile)/rng*100,eta=x.t+(s.mile-x.mile)/speed,r=rateAt(s,eta,pen),L=Math.max(fin.to,arr),kwh=(L-arr)/100*cap,c=kwh*r.rate,ch=chargeHours(kwh,arr,L,s.kw),t2=eta+ch,tt=t2+fin.toDest/speed;
+  else if(!fin){const tt=x.t+hopH(o,x.mile,total);push({node:'D',lvl:0,mile:total,t:tt,cost:x.cost,n:x.n,score:x.score-TIME_W*(x.t-dep)+TIME_W*(tt-dep),stop:null,par:x,soc:x.soc-(total-x.mile)/rng*100});}
+   else{const s=fin.site,arr=x.soc-(s.mile-x.mile)/rng*100,eta=x.t+hopH(o,x.mile,s.mile),r=rateAt(s,eta,pen),L=Math.max(fin.to,arr),kwh=(L-arr)/100*cap,c=kwh*r.rate,ch=chargeHours(kwh,arr,L,s.kw),t2=eta+ch,tt=t2+hopH(o,s.mile,total);
     if(isOpen(s,eta,t2))push({node:'D',lvl:0,mile:total,t:tt,cost:x.cost+c,n:x.n+1,score:x.score-TIME_W*(x.t-dep)+c+(r.outside?OUT_W*kwh:0)+TIME_W*(tt-dep),par:{par:x,stop:{s,arr,L,kwh,eta,ch,r,c,final:true}},stop:null,soc:L-fin.toDest/rng*100})}}
   for(let j=(x.node===-1?0:x.node+1);j<N;j++){const s=st[j];if(s.mile>reach)break;if(s.mile<=x.mile+1)continue;
    if(otherStGeorge(s)){const b=st.find(t=>+t.id===BLUFF);if(b&&Math.abs(b.mile-s.mile)<25&&b.mile<=reach)continue;}
-   const arr=x.soc-(s.mile-x.mile)/rng*100,eta=x.t+(s.mile-x.mile)/speed,endMile=pin?pin.site.mile:total,need=buf+(endMile-s.mile)/rng*100,r=rateAt(s,eta,pen);
+   const arr=x.soc-(s.mile-x.mile)/rng*100,eta=x.t+hopH(o,x.mile,s.mile),endMile=pin?pin.site.mile:total,need=buf+(endMile-s.mile)/rng*100,r=rateAt(s,eta,pen);
    const tg=new Set(LV.filter(l=>l>arr+2));if(need>arr+2&&need<=100)tg.add(Math.ceil(need));
    for(const L of tg){const kwh=(L-arr)/100*cap,c=kwh*r.rate,ch=chargeHours(kwh,arr,L,s.kw),t2=eta+ch;if(!isOpen(s,eta,t2))continue;const cost=x.cost+c,n=x.n+1,score=x.score-TIME_W*(x.t-dep)+c+(r.outside?OUT_W*kwh:0)+(r.est?EST_W*kwh:0)+STOP_PENALTY+STOP_HR*STOP_OVH+OVERCAP*Math.max(0,L-MX)+TIME_W*(t2-dep);
     const k=j+':'+Math.round(L),b=best.get(k);if(b&&b.score<=score)continue;
@@ -113,7 +115,7 @@ function offPeakWarn(s){if(!s.price)return null;const H=Math.floor(((s.eta%24)+2
 function alternatives(near,res,o){const pen=res.penalty,cap=o.rng*(o.kpm||.3);let prev={mile:0,t:o.dep,soc:o.batt};
  return res.stops.map((p,i)=>{if(p.final||p.pinned)return [];const nxt=i+1<res.stops.length?res.stops[i+1].mile:o.total,reach=prev.mile+(prev.soc-o.buf)/100*o.rng;
   const alts=near.filter(s=>s.mile>prev.mile+1&&s.mile<=reach&&s.mile<nxt).map(s=>{const arr=prev.soc-(s.mile-prev.mile)/o.rng*100,
-   need=o.buf+(nxt-s.mile)/o.rng*100,L=Math.min(Math.min(100,o.max||90),Math.max(need,p.target_pct,arr)),kwh=Math.max(L-arr,0)/100*cap,eta=prev.t+(s.mile-prev.mile)/o.speed,r=rateAt(s,eta,pen);
+   need=o.buf+(nxt-s.mile)/o.rng*100,L=Math.min(Math.min(100,o.max||90),Math.max(need,p.target_pct,arr)),kwh=Math.max(L-arr,0)/100*cap,eta=prev.t+hopH(o,prev.mile,s.mile),r=rateAt(s,eta,pen);
    const ch=chargeHours(kwh,arr,L,s.kw),a={...s,closed:!isOpen(s,eta,eta+ch),arrive_pct:Math.round(arr),target_pct:Math.round(L),kwh:+kwh.toFixed(1),eta:+(eta%24).toFixed(2),rate:r.rate,rate_est:r.est,rate_outside:!!r.outside,cost:+(kwh*r.rate).toFixed(2)};a.warn=offPeakWarn(a);if(a.closed)a.closed_note=`Closed during this visit (open ${openTxt(s)}); not used in the plan.`;return a}).sort((a,b)=>(a.closed?1:0)-(b.closed?1:0)||(a.cost+(a.rate_outside?OUT_W*a.kwh:0))-(b.cost+(b.rate_outside?OUT_W*b.kwh:0)));
   prev={mile:p.mile,t:p.eta_abs+p.charge_h,soc:p.target_pct};return alts})}
 // Hours past the start of a stop's cheap window (0 = arrived right as it opened).
@@ -153,9 +155,10 @@ function buildLocks(near,o,fromMile){const raw=[];
  if(o.pin){const cut=o.pin.site.mile+0.2;return out.filter(l=>l.pin||l.site.mile<=cut).sort((a,b)=>(b.first-a.first)||a.site.mile-b.site.mile)}
  return out.sort((a,b)=>(b.first-a.first)||a.site.mile-b.site.mile)}
 function shiftRun(near,o,fromMile,toMile,soc,t){const span=toMile-fromMile;
- if(span<=0.3)return {stops:[],total_cost:0,arrive_soc:soc-(span>0?span/o.rng*100:0),arrive_pct:Math.round(soc),arrive_time:t+(span>0?span/o.speed:0)};
+ const vias=(o.vias||[]).filter(v=>v.mile>fromMile+0.2&&v.mile<toMile-0.2).map(v=>({...v,mile:+(v.mile-fromMile).toFixed(3)}));
+ if(span<=0.3)return {stops:[],total_cost:0,arrive_soc:soc-(span>0?span/o.rng*100:0),arrive_pct:Math.round(soc),arrive_time:t+dwellBetween(o,fromMile,toMile)+(span>0?span/o.speed:0)};
  const sub=near.filter(s=>s.mile>fromMile+1&&s.mile<toMile-1).map(s=>({...s,mile:+(s.mile-fromMile).toFixed(3)}));
- const r=optimize(sub,{total:span,speed:o.speed,rng:o.rng,batt:soc,kpm:o.kpm,buf:o.buf,chg:o.chg,max:o.max,dep:t});
+ const r=optimize(sub,{total:span,speed:o.speed,rng:o.rng,batt:soc,kpm:o.kpm,buf:o.buf,chg:o.chg,max:o.max,dep:t,vias});
  if(r.error)return r;r.stops.forEach(s=>{s.mile=+(s.mile+fromMile).toFixed(1)});return r}
 function packStop(site,arr,L,eta,rt,kwh,ch,cost,extra){const stop={...site,arrive_pct:Math.round(arr),arrive_soc:arr,target_pct:Math.round(Math.max(L,arr)),kwh:+Math.max(0,kwh).toFixed(1),eta:+(eta%24).toFixed(2),eta_abs:eta,charge_h:+ch.toFixed(2),rate:rt?rt.rate:0,rate_est:!!(rt&&rt.est),rate_outside:!!(rt&&rt.outside),cost:+Math.max(0,cost).toFixed(2)};
  if(extra.pinned)stop.pinned=true;if(extra.final)stop.final=true;if(extra.override){stop.override=true;stop.override_pct=extra.override_pct}
@@ -183,14 +186,14 @@ function chargeUntil(site,arr,eta,clock,o,pen,extra){const cap=o.rng*(o.kpm||.3)
  stop.leave_abs=t2;stop.leave_clock=((+clock%24)+24)%24;if(sess.bands.length>1)stop.bands=sess.bands.map(b=>({rate:+b.rate.toFixed(3),kwh:+b.kwh.toFixed(1)}));
  return {stop,soc:L,t:t2,cost:sess.cost}}
 function packPlan(stops,cost,soc,t,pen){return {stops,total_cost:+cost.toFixed(2),arrive_pct:Math.round(soc),arrive_soc:soc,arrive_time:t,penalty:pen,has_est:stops.some(s=>s.rate_est),has_outside:stops.some(s=>s.rate_outside)}}
-function destShort(cursor,o){const dist=Math.max(0,o.total-cursor.mile),soc=cursor.soc-dist/o.rng*100,tt=cursor.t+dist/o.speed,need=Math.ceil(o.buf+dist/o.rng*100);
+function destShort(cursor,o){const dist=Math.max(0,o.total-cursor.mile),soc=cursor.soc-dist/o.rng*100,tt=cursor.t+hopH(o,cursor.mile,o.total),need=Math.ceil(o.buf+dist/o.rng*100);
  if(soc<=0.5)return {error:`Charging to ${Math.round(cursor.soc)}% can't reach the destination with ${o.buf}% left (about ${need}% needed). Raise the charge-to percentage.`};
  return {soc,tt,warn:soc+1e-6<o.buf?`Charging to ${Math.round(cursor.soc)}% can't reach the destination with ${o.buf}% left (you'd arrive around ${Math.round(soc)}%, and about ${need}% is needed).`:null}}
 function legFail(name,cursor,dist,o){const need=Math.ceil(o.buf+Math.max(0,dist)/o.rng*100),miles=Math.max(0,(cursor.soc-o.buf)/100*o.rng);
  return {error:`Charging to ${Math.round(cursor.soc)}% can't reach ${name} with ${o.buf}% left (about ${need}% needed; this charge covers about ${Math.round(miles)} miles). Raise the charge-to percentage.`}}
 function runLocks(near,o,from,locks,pen){let cursor={mile:from.mile,soc:from.soc,t:from.t},cost=from.cost||0,stops=[],i=0;
  for(;i<locks.length;i++){const lock=locks[i];
-  if(lock.first&&lock.site.mile>cursor.mile+0.3){const dist=lock.site.mile-cursor.mile,arr=cursor.soc-dist/o.rng*100,eta=cursor.t+dist/o.speed;
+  if(lock.first&&lock.site.mile>cursor.mile+0.3){const dist=lock.site.mile-cursor.mile,arr=cursor.soc-dist/o.rng*100,eta=cursor.t+hopH(o,cursor.mile,lock.site.mile);
    if(arr+0.2<o.buf)return {error:`${lock.site.name} can't be your first charging stop. You'd arrive around ${Math.max(0,Math.round(arr))}%, under your ${o.buf}% minimum. Clear First stop, or start with more battery.`};
    cursor={mile:lock.site.mile,soc:arr,t:eta}}
   if(lock.site.mile>cursor.mile+0.3){const seg=shiftRun(near,o,cursor.mile,lock.site.mile,cursor.soc,cursor.t);
@@ -209,11 +212,11 @@ function runLocks(near,o,from,locks,pen){let cursor={mile:from.mile,soc:from.soc
   if(lock.pin)return finishPin(stops,cost,cursor,o,pen,applied.stop)}
  return finishOpen(near,o,cursor,stops,cost,pen)}
 function pinDrive(o){if(o.finish&&o.pin&&o.finish.site.id!=o.pin.site.id){const gap=o.finish.site.mile-o.pin.site.mile;return gap>0.5?gap:(o.pin.toFinish!=null?o.pin.toFinish:Math.max(o.finish.toDest,0))}return o.pin.toDest}
-function finishPin(stops,cost,cursor,o,pen,stop){const dist=pinDrive(o),soc=cursor.soc-dist/o.rng*100,tt=cursor.t+dist/o.speed;
+function finishPin(stops,cost,cursor,o,pen,stop){const dist=pinDrive(o),soc=cursor.soc-dist/o.rng*100,tt=cursor.t+hopH(o,cursor.mile,o.finish&&o.pin&&o.finish.site.id!=o.pin.site.id?o.finish.site.mile:o.total);
  if(!(soc>0.5))return {error:`Charging to ${stop.target_pct}% at ${stop.name} can't reach the next leg. Raise the charge-to percentage.`};
  if(o.finish&&o.finish.site.id!=o.pin.site.id){if(soc+1e-6<o.buf)return legFail(o.finish.site.name,cursor,dist,o);
   const L2=Math.max(o.finish.to,soc),ch=chargeAt(o.finish.site,soc,tt,L2,o,pen,{final:true});if(ch.error)return ch;
-  const soc2=ch.soc-o.finish.toDest/o.rng*100,tt2=ch.t+o.finish.toDest/o.speed;
+  const soc2=ch.soc-o.finish.toDest/o.rng*100,tt2=ch.t+hopH(o,o.finish.site.mile,o.total);
   if(!(soc2>0.5))return {error:`Charging to ${Math.round(L2)}% at ${o.finish.site.name} can't reach the destination.`};
   if(soc2+1e-6<o.buf)ch.stop.leg_warn=`Charging to ${Math.round(L2)}% can't reach the destination with ${o.buf}% left (you'd arrive around ${Math.round(soc2)}%).`;
   return packPlan(stops.concat([ch.stop]),cost+ch.cost,soc2,tt2,pen)}
@@ -223,7 +226,7 @@ function finishOpen(near,o,cursor,stops,cost,pen){if(o.finish){const fin=o.finis
   if(fin.site.mile>cursor.mile+0.3){const seg=shiftRun(near,o,cursor.mile,fin.site.mile,cursor.soc,cursor.t);if(seg.error)return legFail(fin.site.name,cursor,fin.site.mile-cursor.mile,o);
    stops=stops.concat(seg.stops);cost+=seg.total_cost;cursor={mile:fin.site.mile,soc:seg.arrive_soc,t:seg.arrive_time}}
   const applied=chargeAt(fin.site,cursor.soc,cursor.t,Math.max(fin.to,cursor.soc),o,pen,{final:true});if(applied.error)return applied;
-  const soc=applied.soc-fin.toDest/o.rng*100,tt=applied.t+fin.toDest/o.speed;if(!(soc>0.5))return {error:`Can't reach the destination from ${fin.site.name}.`};
+  const soc=applied.soc-fin.toDest/o.rng*100,tt=applied.t+hopH(o,fin.site.mile,o.total);if(!(soc>0.5))return {error:`Can't reach the destination from ${fin.site.name}.`};
   if(soc+1e-6<o.buf)applied.stop.leg_warn=`You'd arrive around ${Math.round(soc)}%, under your ${o.buf}% minimum.`;
   return packPlan(stops.concat([applied.stop]),cost+applied.cost,soc,tt,pen)}
  const seg=shiftRun(near,o,cursor.mile,o.total,cursor.soc,cursor.t);
@@ -249,5 +252,5 @@ function optimizeLocked(near,o){const from=o.from||{mile:0,soc:+o.batt,t:+o.dep,
 G.parseTime=function(t){t=String(t||'').trim().toLowerCase().replace(/\./g,'');if(!t)return null;
  const m=t.match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a|p)?$/);if(!m)return NaN;let h=+m[1],mi=+(m[2]||0);const ap=m[3];
  if(mi>59)return NaN;if(ap){if(h<1||h>12)return NaN;h=h%12+(ap[0]=='p'?12:0)}else if(h>23)return NaN;return h+mi/60};
-G.Planner={isOpen,SPEED_F,chargeHours,parseTime:G.parseTime,socAfter,sessionCost,alignLeave,pureHours,runs,cheapRun,optimize,alternatives,bestDeparture,windows,penaltyRate,offPeakWarn,fh,hl};
+G.Planner={isOpen,SPEED_F,chargeHours,parseTime:G.parseTime,socAfter,sessionCost,alignLeave,pureHours,runs,cheapRun,optimize,alternatives,bestDeparture,windows,penaltyRate,offPeakWarn,fh,hl,dwellBetween,hopH};
 if(typeof module!=='undefined')module.exports=G.Planner})(typeof window!=='undefined'?window:globalThis);
