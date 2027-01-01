@@ -115,15 +115,29 @@ function rewriteGeoCache(){let ch=false;for(const key of Object.keys(geoCache)){
  if(JSON.stringify(next)!==JSON.stringify(geoCache[key])){geoCache[key]=next;ch=true}}
  if(ch)LS.set('ttp_geo',geoCache)}
 function usFirst(g){const us=x=>/united states/i.test(x.name||'');return g.slice().sort((a,b)=>(us(b)?1:0)-(us(a)?1:0))}
-async function geocode(q){q=q.trim();const key='v2:'+q.toLowerCase();if(geoCache[key]){const cached=canonGeoList(geoCache[key]);if(JSON.stringify(cached)!==JSON.stringify(geoCache[key])){geoCache[key]=cached;LS.set('ttp_geo',geoCache)}return cached}
- let g=await geocode1(q);if(!/[,\d]/.test(q)){const dh=x=>hav(HOME,[x.lat,x.lon]);if(!g.some(x=>dh(x)<300)){try{g=(await geocode1(q+', CA')).concat(g)}catch{}}
+function looksLikeStreet(q){return /\d/.test(q)&&/[a-z]/i.test(q)}
+function withoutZip(q){return String(q||'').replace(/\b\d{5}(?:-\d{4})?\b/,'').replace(/\s+,/g,',').replace(/,\s*,/g,',').replace(/[,\s]+$/,'').trim()}
+function geocodeCensus(q){return new Promise(resolve=>{const cb='ttpCensus'+Date.now()+Math.random().toString(36).slice(2,6);const s=document.createElement('script');let done=false;
+ const finish=rows=>{if(done)return;done=true;clearTimeout(timer);try{delete window[cb]}catch{}s.remove();resolve(rows)};
+ const timer=setTimeout(()=>finish([]),8000);
+ window[cb]=data=>{const hits=((data&&data.result&&data.result.addressMatches)||[]).map(x=>({name:x.matchedAddress,lat:+x.coordinates.y,lon:+x.coordinates.x})).filter(x=>x.name&&isFinite(x.lat)&&isFinite(x.lon));finish(hits)};
+ s.onerror=()=>finish([]);
+ s.src='https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?'+new URLSearchParams({address:q,benchmark:'Public_AR_Current',format:'jsonp',callback:cb});
+ document.head.appendChild(s)})}
+async function geocode(q){q=q.trim();const key='v3:'+q.toLowerCase();const cached=geoCache[key]||geoCache['v2:'+q.toLowerCase()];
+ if(Array.isArray(cached)&&cached.length){const hit=canonGeoList(cached);geoCache[key]=hit;LS.set('ttp_geo',geoCache);return hit}
+ let g=[];try{g=await geocode1(q)}catch{g=[]}
+ if(!g.length&&looksLikeStreet(q)){try{g=await geocodeCensus(q)}catch{g=[]}}
+ if(!g.length&&withoutZip(q)&&withoutZip(q)!==q){try{g=await geocode1(withoutZip(q))}catch{g=[]}if(!g.length){try{g=await geocodeCensus(withoutZip(q))}catch{g=[]}}}
+ if(!/[,\d]/.test(q)&&g.length){const dh=x=>hav(HOME,[x.lat,x.lon]);if(!g.some(x=>dh(x)<300)){try{g=(await geocode1(q+', CA')).concat(g)}catch{}}
   g=g.map((x,i)=>({x,i})).sort((a,b)=>(dh(a.x)<300?0:1)-(dh(b.x)<300?0:1)||(dh(a.x)<300&&dh(b.x)<300?dh(a.x)-dh(b.x):a.i-b.i)).map(o=>o.x).slice(0,5)}
- g=canonGeoList(usFirst(g).slice(0,5));geoCache[key]=g;LS.set('ttp_geo',geoCache);return g}
+ g=canonGeoList(usFirst(g).slice(0,5));if(g.length){geoCache[key]=g;LS.set('ttp_geo',geoCache)}return g}
 async function geocode1(q){
  const w=1100-(Date.now()-lastGeo);if(w>0)await new Promise(r=>setTimeout(r,w));lastGeo=Date.now();
  const r=await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams({q,format:'json',limit:5,countrycodes:'us,ca,mx'}),{headers:{'Accept-Language':'en'}});
  if(!r.ok)throw 'Address search failed ('+r.status+')';
- return (await r.json()).map(x=>({name:x.display_name,lat:+x.lat,lon:+x.lon}))}
+ const j=await r.json();if(!Array.isArray(j))throw 'Address search failed';
+ return j.map(x=>({name:x.display_name,lat:+x.lat,lon:+x.lon}))}
 const pick={},debT={},sugGen={};
 function choosePlace(k,x){const name=homeLabel(x)||x.name;$(k).value=name;pick[k]={lat:+x.lat,lon:+x.lon,name,q:name};$(k+'s').innerHTML='';
  if(String(k).startsWith('via-')){const v=viaStops.find(s=>viaKey(s.id)===k);if(v)v.text=name}scheduleIdeal(400)}
@@ -161,7 +175,7 @@ function parseDwell(raw){const t=String(raw||'').trim().toLowerCase();if(!t)retu
  const m=t.match(/^(\d+)\s*(m|min|mins|minute|minutes)$/);if(m)return +m[1]/60;
  const n=Number(t);return isFinite(n)&&n>=0?n:0}
 function renderViaStops(){const el=$('vias');if(!el)return;
- el.innerHTML=viaStops.map((v,i)=>`<div class="via" data-via="${esc(v.id)}"><label for="${viaKey(v.id)}">Stop ${i+1}</label>
+ el.innerHTML=viaStops.map((v,i)=>`<div class="via" data-via="${esc(v.id)}"><label for="${viaKey(v.id)}">Stop ${i+1}${v.label?' · '+esc(v.label):''}</label>
  <input id="${viaKey(v.id)}" value="${esc(v.text||'')}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="City or full street address">
  <div class="places" id="places-${viaKey(v.id)}">${placeButtons(viaKey(v.id))}</div><div class="sug" id="${viaKey(v.id)}s"></div>
  <label for="dwell-${esc(v.id)}">Time spent at this stop</label>
@@ -173,8 +187,10 @@ function addVia(prefill){if(viaStops.length>=8){showMsg('You can add up to 8 sto
  viaStops.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),text:prefill||'',dwellText:'',dwell:0});renderViaStops();scheduleIdeal(400)}
 function syncViaFromDom(){viaStops.forEach(v=>{const inp=$(viaKey(v.id)),dw=$('dwell-'+v.id);if(inp)v.text=inp.value;if(dw){v.dwellText=dw.value;v.dwell=parseDwell(dw.value)}})}
 async function resolveVia(v){syncViaFromDom();const key=viaKey(v.id),typed=(v.text||'').trim();if(!typed)throw 'Enter an address for each stop, or remove the empty stop.';
- if(pick[key]&&pick[key].q===typed)return pick[key];
- const g=await geocode(typed);if(!g.length)throw 'Address not found: '+typed;choosePlace(key,g[0]);v.text=homeLabel(g[0])||g[0].name;return pick[key]}
+ if(pick[key]&&pick[key].q===typed&&isFinite(+pick[key].lat)&&pick[key].query===typed)return pick[key];
+ delete pick[key];
+ const g=await geocode(typed);if(!g.length)throw 'Address not found: '+typed+'. Check the street and city, then try again.';
+ choosePlace(key,g[0]);pick[key].query=$(key).value;pick[key].q=$(key).value;return pick[key]}
 async function resolveVias(){syncViaFromDom();const out=[];for(const v of viaStops){const loc=await resolveVia(v);out.push({id:v.id,name:loc.name,lat:+loc.lat,lon:+loc.lon,dwell:+v.dwell||0,text:v.text})}return out}
 function bindViaInputs(){const box=$('vias');if(!box||box._bound)return;box._bound=true;
  box.addEventListener('input',e=>{const inp=e.target;if(inp.dataset.dwell){const v=viaStops.find(x=>x.id===inp.dataset.dwell);if(v){v.dwellText=inp.value;v.dwell=parseDwell(inp.value);scheduleIdeal(800)}return}
@@ -200,8 +216,8 @@ async function placeFromField(k){const v=$(k).value.trim();if(!v)throw 'Type an 
  if(pick[k]&&pick[k].q===$(k).value)return pick[k];const g=await geocode(v);if(!g.length)throw 'Address not found: '+v;choosePlace(k,g[0]);return pick[k]}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-useplace],[data-clearplace],[data-sethome],[data-saveplace]');if(!b)return;
  const k=b.dataset.for,p=loadPlaces();
- if(b.dataset.useplace){const pl=b.dataset.useplace==='home'?p.home:p.saved.find(x=>x.id===b.dataset.useplace);applyPlace(b.dataset.for,pl);
-  if(String(b.dataset.for||'').startsWith('via-')){const v=viaStops.find(x=>viaKey(x.id)===b.dataset.for);if(v&&pl)v.text=pl.name}return}
+  if(b.dataset.useplace){const pl=b.dataset.useplace==='home'?p.home:p.saved.find(x=>x.id===b.dataset.useplace);applyPlace(b.dataset.for,pl);
+  if(String(b.dataset.for||'').startsWith('via-')){const v=viaStops.find(x=>viaKey(x.id)===b.dataset.for);if(v&&pl){v.text=pl.name;if(b.dataset.useplace!=='home')v.label=pl.label||v.label;renderViaStops()}}return}
  if(b.dataset.clearplace){const id=b.dataset.clearplace;
   if(id==='home'){if(!confirm('Clear the saved Home address?'))return;p.home=null;savePlaces(p);showMsg('Home cleared on this phone.',false);return}
   const pl=p.saved.find(x=>x.id===id);if(!pl||!confirm(`Remove saved place "${pl.label}"?`))return;p.saved=p.saved.filter(x=>x.id!==id);savePlaces(p);return}
@@ -719,7 +735,7 @@ function readInputs(){const o={};FIELDS.forEach(k=>o[k]=$(k).value);CHK.forEach(
  o.last_stop=pinSel?{id:pinSel.id,name:pinSel.name,lat:pinSel.lat,lon:pinSel.lon}:null;
  o.all_networks=!!allNetworks;
  o.round_trip=!!($('round')&&$('round').checked);
- o.via_stops=viaStops.map(v=>({text:v.text,dwell:v.dwellText||'',name:pick[viaKey(v.id)]&&pick[viaKey(v.id)].name,lat:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lat,lon:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lon}));
+ o.via_stops=viaStops.map(v=>({text:v.text,label:v.label||'',dwell:v.dwellText||'',name:pick[viaKey(v.id)]&&pick[viaKey(v.id)].name,lat:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lat,lon:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lon}));
  o.charge_overrides=Object.entries(stopOverrides).filter(([,s])=>s&&s.mode==='pct'&&s.pct!=null).map(([id,s])=>({id:sid(id),pct:+s.pct}));
  o.leave_overrides=Object.entries(stopOverrides).filter(([,s])=>s&&s.mode==='leave'&&s.clock!=null).map(([id,s])=>({id:+id,leave:fh(s.clock)}));
  o.dep=depForSave(o.dep);return o}
@@ -742,9 +758,9 @@ function fillTrip(id){const x=loadTrips().find(y=>y.id==id);if(!x)return null;co
  ['s','d'].forEach(k=>{$(k+'s').innerHTML='';const g=x.geo&&x.geo[k];if(g)pick[k]={...g,name:homeLabel(g)||g.name,q:$(k).value};else delete pick[k]});
  syncNonTesla(!!v.all_networks,true);
  if($('round'))$('round').checked=!!v.round_trip;
- viaStops=Array.isArray(v.via_stops)?v.via_stops.map((s,i)=>({id:'s'+i+Date.now().toString(36),text:homeLabel(s)||s.text||s.name||'',dwellText:s.dwell||'',dwell:parseDwell(s.dwell)})):[];
+ viaStops=Array.isArray(v.via_stops)?v.via_stops.map((s,i)=>({id:'s'+i+Date.now().toString(36),text:homeLabel(s)||s.text||s.name||'',label:s.label||'',dwellText:s.dwell||'',dwell:parseDwell(s.dwell)})):[];
  renderViaStops();
- viaStops.forEach((stop,i)=>{const g=v.via_stops&&v.via_stops[i];if(g&&g.lat!=null)pick[viaKey(stop.id)]={lat:+g.lat,lon:+g.lon,name:homeLabel(g)||g.name||g.text,q:stop.text}});
+ viaStops.forEach((stop,i)=>{const g=v.via_stops&&v.via_stops[i];if(g&&g.lat!=null)pick[viaKey(stop.id)]={lat:+g.lat,lon:+g.lon,name:homeLabel(g)||g.name||g.text,q:stop.text,query:stop.text}});
  if(v.first_stop&&v.first_stop.id!=null&&v.first_stop.name)selectFirst({...v.first_stop,id:sid(v.first_stop.id)});else clearFirst();
  if(v.last_stop&&v.last_stop.id!=null&&v.last_stop.name)selectPin({...v.last_stop,id:sid(v.last_stop.id)});else clearPin();
  midPins=Array.isArray(v.mid_stops)?v.mid_stops.filter(p=>p&&p.id!=null&&p.name).map(p=>({id:sid(p.id),name:p.name,lat:+p.lat,lon:+p.lon})):[];
@@ -762,11 +778,17 @@ function formatWhen(iso){if(!iso)return '';const d=new Date(iso);if(isNaN(+d))re
  return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
 function collapseAfterSave(id,word){editingId=null;$('editbar').hidden=true;$('out').innerHTML='';$('sum').innerHTML='';$('save').hidden=true;ensureMap();layer.clearLayers();last=null;flashSet=new Set();flashId=id;flashWord=word;writeCar(savedCar());viaStops=[];renderViaStops();if($('round'))$('round').checked=false;if($('dep'))$('dep').value='';freshStart();scheduleIdeal(400);renderTrips();if($('tripsc'))$('tripsc').open=true;
  const sc=$('tripsc');if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'})}
-function saveChanges(){if(!editingId)return;const t=loadTrips(),i=t.findIndex(x=>x.id==editingId);
+async function persistStops(){syncViaFromDom();if(!viaStops.length)return;await resolveVias();
+ const places=loadPlaces();let ch=false;viaStops.forEach(v=>{if(!v.label)return;const loc=pick[viaKey(v.id)];if(!loc)return;
+  const row=places.saved.find(x=>x.label===v.label);if(row&&(row.name!==loc.name||+row.lat!==+loc.lat||+row.lon!==+loc.lon)){row.name=loc.name;row.lat=+loc.lat;row.lon=+loc.lon;ch=true}});
+ if(ch)savePlaces(places)}
+async function saveChanges(){if(!editingId)return;const t=loadTrips(),i=t.findIndex(x=>x.id==editingId);
  if(i<0){showMsg('That saved trip is no longer on this phone. Use Save as new trip.',true);return}
+ try{await persistStops()}catch(e){showMsg(String(e),true);return}
  const name=($('tname').value||'').trim()||t[i].name||defName();
  const rec=tripRecord(name,t[i]);t[i]=rec;saveTrips(t);collapseAfterSave(rec.id,'Updated')}
-function saveAsNew(){const base=($('tname').value||'').trim()||defName(),orig=editingId&&loadTrips().find(x=>x.id==editingId);
+async function saveAsNew(){const base=($('tname').value||'').trim()||defName(),orig=editingId&&loadTrips().find(x=>x.id==editingId);
+ try{await persistStops()}catch(e){showMsg(String(e),true);return}
  const n=prompt('Name the new trip',orig&&orig.name===base?base+' copy':base);if(n===null)return;const rec=saveTrip(n);collapseAfterSave(rec.id,'Saved')}
 function renderTrips(){const t=loadTrips(),el=$('trips');$('tcount').textContent=t.length?`(${t.length})`:'';
  if(!t.length){el.innerHTML='<div class="muted">No saved trips yet. Plan a trip, then tap Save trip.</div>';return}
@@ -782,7 +804,7 @@ $('trips').addEventListener('click',e=>{const b=e.target.closest('button[data-ti
  else if(b.dataset.t=='del'){if(confirm(`Delete saved trip "${x.name}"?`)){deleteTrip(id);if(editingId==id)stopEdit()}}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;
  if(b.dataset.act==='save')saveChanges();else if(b.dataset.act==='saveas')saveAsNew();else if(b.dataset.act==='cancel')stopEdit()});
-$('save').onclick=()=>{if(editingId){saveChanges();return}const n=prompt('Name this trip',defName());if(n===null)return;const rec=saveTrip(n);collapseAfterSave(rec.id,'Saved')};
+$('save').onclick=async()=>{if(editingId){saveChanges();return}try{await persistStops()}catch(e){showMsg(String(e),true);return}const n=prompt('Name this trip',defName());if(n===null)return;const rec=saveTrip(n);collapseAfterSave(rec.id,'Saved')};
 $('rev').onclick=()=>{syncViaFromDom();const a=$('s').value;$('s').value=$('d').value;$('d').value=a;const ps=pick.s;pick.s=pick.d;pick.d=ps;['s','d'].forEach(k=>{if(!pick[k])delete pick[k];$(k+'s').innerHTML=''});
  const old=viaStops.map(v=>({...v,pick:pick[viaKey(v.id)]}));viaStops=old.slice().reverse();
  const next={};viaStops.forEach((v,i)=>{if(old[old.length-1-i].pick)next[viaKey(v.id)]={...old[old.length-1-i].pick,q:v.text}});
@@ -851,6 +873,17 @@ renderPlaces();if(!P.get('s'))freshStart();
 if($('s')&&isHomePlace($('s').value))$('s').value=HOME_LABEL;
 if($('d')&&isHomePlace($('d').value))$('d').value=HOME_LABEL;
 renderTrips();
+let clickAudio=null;
+function pressTarget(el){return el&&el.closest&&el.closest('button, summary, label.chk')}
+function playClick(){try{
+ if(navigator.audioSession)navigator.audioSession.type='ambient';
+ const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+ clickAudio=clickAudio||new AC();if(clickAudio.state==='suspended')clickAudio.resume();
+ const t=clickAudio.currentTime,osc=clickAudio.createOscillator(),gain=clickAudio.createGain();
+ osc.type='sine';osc.frequency.setValueAtTime(740,t);gain.gain.setValueAtTime(0.035,t);gain.gain.exponentialRampToValueAtTime(0.0001,t+0.06);
+ osc.connect(gain);gain.connect(clickAudio.destination);osc.start(t);osc.stop(t+0.07)}catch{}}
+document.addEventListener('pointerdown',e=>{const t=pressTarget(e.target);if(!t||t.disabled)return;t.classList.add('pressed');playClick()});
+['pointerup','pointercancel','pointerleave'].forEach(ev=>document.addEventListener(ev,()=>document.querySelectorAll('.pressed').forEach(el=>el.classList.remove('pressed'))));
 applyPricePush();showCount();
 boot=false;
 function afterFirstPaint(fn){requestAnimationFrame(()=>requestAnimationFrame(fn))}
