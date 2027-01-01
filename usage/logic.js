@@ -202,6 +202,46 @@
     return 'Updated automatically ' + stamp;
   }
 
+  function formatPct(n) {
+    const rounded = Math.round(n * 10) / 10;
+    return (Math.abs(rounded - Math.round(rounded)) < 1e-9 ? String(Math.round(rounded)) : rounded.toFixed(1));
+  }
+
+  function remainingPct(used) {
+    return Math.max(0, Math.min(100, 100 - used));
+  }
+
+  function formatHeadlineLeft(used) {
+    return formatPct(remainingPct(used)) + '% left';
+  }
+
+  function formatUsedResetLine(used, resetMs) {
+    const reset = new Intl.DateTimeFormat('en-US', {
+      timeZone: PT,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit'
+    }).format(new Date(resetMs));
+    return formatPct(used) + '% used · resets ' + reset;
+  }
+
+  function formatUpdatedShort(ts, nowMs) {
+    const time = new Intl.DateTimeFormat('en-US', {
+      timeZone: PT,
+      hour: 'numeric',
+      minute: '2-digit'
+    }).format(new Date(ts));
+    if (pacificDateKey(nowMs) === pacificDateKey(ts)) return 'Updated ' + time;
+    const day = new Intl.DateTimeFormat('en-US', {
+      timeZone: PT,
+      month: 'short',
+      day: 'numeric'
+    }).format(new Date(ts));
+    return 'Updated ' + day + ', ' + time;
+  }
+
   function autoHistoryEntries(data) {
     const rows = data && Array.isArray(data.history) ? data.history : [];
     return rows.map(function (row, i) {
@@ -245,7 +285,7 @@
     if (!inCycle.length) {
       return {
         kind: 'none',
-        text: 'A weekly percent from this week is needed to see a pace estimate.'
+        text: 'A weekly reading from this week is needed to see a pace estimate.'
       };
     }
 
@@ -300,13 +340,14 @@
         rate: rate,
         projected: projected,
         basis: basis,
-        text: 'The saved weekly numbers are already at 100%. The included weekly usage resets Tuesday at 12:48 PM Pacific.' + estimateNote
+        text: 'The saved weekly numbers show 0% left. The included weekly usage resets Tuesday at 12:48 PM Pacific.' + estimateNote
       };
     }
 
     if (projected <= 100) {
       const shown = roundPct(projected);
-      let pace = 'At this pace you\'ll use about ' + shown + '% by Tuesday.';
+      const left = Math.max(0, 100 - shown);
+      let pace = 'At this pace you\'ll have about ' + left + '% left by Tuesday.';
       if (shown < 80) pace += ' You\'re fine.';
       else pace += ' You\'re getting close to the weekly limit.';
       return {
@@ -346,6 +387,11 @@
     parseTimeMs: parseTimeMs,
     isStaleWeeklyReading: isStaleWeeklyReading,
     formatUpdatedAutomatically: formatUpdatedAutomatically,
+    formatPct: formatPct,
+    remainingPct: remainingPct,
+    formatHeadlineLeft: formatHeadlineLeft,
+    formatUsedResetLine: formatUsedResetLine,
+    formatUpdatedShort: formatUpdatedShort,
     autoHistoryEntries: autoHistoryEntries,
     currentAutoEntry: currentAutoEntry,
     newestEntry: newestEntry,

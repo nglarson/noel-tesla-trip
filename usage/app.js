@@ -2,6 +2,7 @@
   const L = window.UsageLogic;
   let autoData = null;
   let autoError = '';
+  let loadDone = false;
 
   if ('serviceWorker' in navigator) {
     try {
@@ -72,23 +73,36 @@
     $('monthlyFill').style.width = (cycleProgress(now, monthlyStart, monthly) * 100) + '%';
   }
 
-  function renderAutoStatus(now, latestAuto) {
-    const el = $('autoStatus');
-    el.classList.remove('stale');
+  function renderHero(now, latestWeekly, latestAuto) {
+    const head = $('leftHead');
+    const used = $('usedReset');
+    const updated = $('updatedLine');
+    head.classList.remove('stale');
+    if (!loadDone) {
+      head.textContent = '—';
+      used.textContent = '';
+      updated.textContent = '';
+      return;
+    }
     if (autoError && !latestAuto) {
-      el.textContent = autoError;
+      head.textContent = '—';
+      used.textContent = autoError;
+      updated.textContent = '';
       return;
     }
-    if (!latestAuto) {
-      el.textContent = 'No automatic reading yet.';
+    if (!latestWeekly) {
+      head.classList.add('stale');
+      head.textContent = latestAuto ? 'Reading out of date' : '—';
+      used.textContent = latestAuto
+        ? 'That reading is from before this week\'s reset.'
+        : 'No current weekly reading yet.';
+      updated.textContent = latestAuto ? L.formatUpdatedShort(latestAuto.ts, now) : '';
       return;
     }
-    if (L.isStaleWeeklyReading(latestAuto.ts, now)) {
-      el.classList.add('stale');
-      el.textContent = L.formatUpdatedAutomatically(latestAuto.ts) + '. That reading is from before this week\'s reset, so it is out of date.';
-      return;
-    }
-    el.textContent = L.formatUpdatedAutomatically(latestAuto.ts);
+    const resetMs = L.nextWeeklyResetMs(now);
+    head.textContent = L.formatHeadlineLeft(latestWeekly.weeklyPct);
+    used.textContent = L.formatUsedResetLine(latestWeekly.weeklyPct, resetMs);
+    updated.textContent = L.formatUpdatedShort(latestAuto.ts, now);
   }
 
   function renderEnergy(now) {
@@ -98,20 +112,27 @@
     const used = $('energyUsed');
     const extra = $('extraLine');
 
-    renderAutoStatus(now, state.latestAuto);
+    renderHero(now, latestWeekly, state.latestAuto);
+
+    if (!loadDone) {
+      empty.hidden = true;
+      used.hidden = true;
+      return;
+    }
 
     if (!latestWeekly) {
       empty.hidden = false;
       used.hidden = true;
       empty.textContent = state.latestAuto && L.isStaleWeeklyReading(state.latestAuto.ts, now)
-        ? 'The automatic weekly percent is out of date after the reset.'
-        : 'No current weekly percent yet.';
+        ? 'The automatic weekly reading is out of date after the reset.'
+        : (autoError || 'No current weekly reading yet.');
     } else {
       empty.hidden = true;
       used.hidden = false;
-      const pct = Math.max(0, Math.min(100, latestWeekly.weeklyPct));
-      $('energyPct').textContent = String(Math.round(pct * 10) / 10);
-      const tone = L.barTone(pct);
+      const usedPct = Math.max(0, Math.min(100, latestWeekly.weeklyPct));
+      const leftPct = L.remainingPct(usedPct);
+      $('energyPct').textContent = L.formatPct(leftPct);
+      const tone = L.barTone(usedPct);
       const segs = $('segs');
       const stack = $('stack');
       const legend = $('legend');
@@ -120,21 +141,19 @@
       if (hasSplit) {
         segs.hidden = true;
         stack.hidden = false;
-        const bot = Math.max(0, latestWeekly.botPct || 0);
-        const build = Math.max(0, latestWeekly.buildPct || 0);
-        stack.innerHTML = '<i class="bot" style="width:' + bot + '%"></i><i class="build" style="width:' + build + '%"></i>';
+        stack.innerHTML = '<i class="bot" style="width:' + Math.max(0, latestWeekly.botPct || 0) + '%"></i><i class="build" style="width:' + Math.max(0, latestWeekly.buildPct || 0) + '%"></i>';
         legend.hidden = false;
-        legend.innerHTML = '<li><span class="swatch bot"></span>Grok Bot ' + bot + '%</li><li><span class="swatch build"></span>Grok Build ' + build + '%</li>';
-        $('battery').setAttribute('aria-label', 'Weekly energy used, Grok Bot ' + bot + ' percent, Grok Build ' + build + ' percent');
+        legend.innerHTML = '<li><span class="swatch bot"></span>Grok Bot ' + L.formatPct(latestWeekly.botPct || 0) + '% used</li><li><span class="swatch build"></span>Grok Build ' + L.formatPct(latestWeekly.buildPct || 0) + '% used</li>';
+        $('battery').setAttribute('aria-label', 'Weekly energy ' + L.formatPct(leftPct) + ' percent left');
       } else {
         segs.hidden = false;
         stack.hidden = true;
         legend.hidden = true;
-        const filled = Math.round(pct / 10);
+        const filled = Math.round(leftPct / 10);
         let html = '';
         for (let i = 0; i < 10; i++) html += '<span class="' + (i < filled ? 'on ' + tone : '') + '"></span>';
         segs.innerHTML = html;
-        $('battery').setAttribute('aria-label', 'Weekly energy ' + pct + ' percent used');
+        $('battery').setAttribute('aria-label', 'Weekly energy ' + L.formatPct(leftPct) + ' percent left');
       }
     }
 
@@ -148,6 +167,7 @@
   }
 
   function renderForecast(now) {
+    if (!loadDone) return;
     const entries = autoEntries().filter(function (e) {
       return typeof e.weeklyPct === 'number' && !L.isStaleWeeklyReading(e.ts, now);
     }).map(function (e) {
@@ -157,6 +177,7 @@
   }
 
   function renderHistory() {
+    if (!loadDone) return;
     const entries = autoEntries();
     const box = $('history');
     if (!entries.length) {
@@ -165,9 +186,9 @@
     }
     box.innerHTML = entries.map(function (e) {
       const bits = [];
-      if (typeof e.weeklyPct === 'number') bits.push('Weekly ' + e.weeklyPct + '%');
-      if (typeof e.botPct === 'number') bits.push('Grok Bot ' + e.botPct + '%');
-      if (typeof e.buildPct === 'number') bits.push('Grok Build ' + e.buildPct + '%');
+      if (typeof e.weeklyPct === 'number') bits.push(L.formatPct(L.remainingPct(e.weeklyPct)) + '% left');
+      if (typeof e.botPct === 'number') bits.push('Grok Bot ' + e.botPct + '% used');
+      if (typeof e.buildPct === 'number') bits.push('Grok Build ' + e.buildPct + '% used');
       if (typeof e.extraUsd === 'number') bits.push('Extra $' + e.extraUsd.toFixed(2));
       return '<div class="hist"><b>' + formatWhen(e.ts) + '</b><div>' + bits.join(' · ') + '</div></div>';
     }).join('');
@@ -181,19 +202,34 @@
     renderHistory();
   }
 
+  function applyData(data) {
+    autoData = data;
+    autoError = '';
+    loadDone = true;
+    renderAll();
+  }
+
   function loadAutoData() {
-    return fetch('data.json?ts=' + Date.now(), {cache: 'no-store'}).then(function (res) {
+    const url = 'data.json?ts=' + Date.now();
+    return fetch(url, {cache: 'no-store'}).then(function (res) {
       if (!res.ok) throw new Error('bad status');
       return res.json();
-    }).then(function (data) {
-      autoData = data;
-      autoError = '';
+    }).then(applyData).catch(function () {
+      if (window.caches) {
+        return caches.match('data.json', {ignoreSearch: true}).then(function (res) {
+          if (!res) throw new Error('no cache');
+          return res.json();
+        }).then(applyData);
+      }
+      throw new Error('no cache');
     }).catch(function () {
       autoError = 'Could not load the automatic reading.';
+      loadDone = true;
+      renderAll();
     });
   }
 
   renderCountdowns();
-  loadAutoData().then(renderAll);
+  loadAutoData();
   setInterval(renderCountdowns, 15000);
 })();

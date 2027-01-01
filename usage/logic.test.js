@@ -96,6 +96,7 @@ assert(one.basis === 'cycle-start', 'one-entry uses cycle start');
 assert(one.projected > 20 && one.projected < 100, 'one-entry projection ' + one.projected);
 assert(/estimate from the saved numbers/.test(one.text), 'estimate note');
 assert(/You're fine/.test(one.text), 'fine line ' + one.text);
+assert(/% left by Tuesday/.test(one.text), 'pace talks in percent left ' + one.text);
 
 const twoEntries = [
   {ts: cycleStart + 1 * 24 * 60 * 60 * 1000, weeklyPct: 10},
@@ -134,6 +135,12 @@ const seedTs = L.parseTimeMs(seed.updatedAt);
 assert(iso(seedTs) === '2027-01-01T01:35:00.000Z', 'seed timestamp ' + iso(seedTs));
 assert(L.formatUpdatedAutomatically(seedTs) === 'Updated automatically Dec 31, 5:35 PM',
   'updated line ' + L.formatUpdatedAutomatically(seedTs));
+assert(L.formatHeadlineLeft(54.6) === '45.4% left', 'headline left ' + L.formatHeadlineLeft(54.6));
+assert(L.remainingPct(54.6) === 45.4, 'remaining pct');
+const resetLine = L.formatUsedResetLine(54.6, L.nextWeeklyResetMs(Date.UTC(2027, 0, 1, 17, 52, 0)));
+assert(resetLine === '54.6% used · resets Tue, Jan 5, 12:48 PM', 'used reset line ' + resetLine);
+assert(L.formatUpdatedShort(Date.UTC(2027, 0, 1, 17, 52, 0), Date.UTC(2027, 0, 1, 18, 51, 0)) === 'Updated 9:52 AM',
+  'updated short ' + L.formatUpdatedShort(Date.UTC(2027, 0, 1, 17, 52, 0), Date.UTC(2027, 0, 1, 18, 51, 0)));
 assert(!L.isStaleWeeklyReading(seedTs, Date.UTC(2027, 0, 1, 1, 42, 0)), 'seed is current this week');
 assert(L.isStaleWeeklyReading(seedTs, Date.UTC(2027, 0, 5, 20, 49, 0)), 'seed stale after next reset');
 const auto = L.currentAutoEntry(seed);
