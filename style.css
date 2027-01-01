@@ -49,7 +49,8 @@ label.chk:has(#nontesla){font-size:16px;color:#111;font-weight:600}
 #startsug{margin-top:8px}
 .trip{border-top:1px solid #eee;padding:8px 0}.trip:first-child{border-top:0}.trip .sm{margin-right:6px}.sm.del{background:#dc2626}#save{margin-top:8px;background:#16a34a}
 .trip.on{background:#f0fdf4;border-radius:8px;padding:8px}
-.tacts{display:flex;gap:8px;margin-top:8px}.tacts button{flex:1;margin:0;padding:12px 10px;font-size:16px}
+.tacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.tacts button{flex:1;margin:0;padding:12px 10px;font-size:16px}
+.tacts button.usenew{flex:1 0 100%;background:#3e6ae1;color:#fff}
 .editbar{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;margin-bottom:8px;scroll-margin-top:12px}
 .editbar button{margin-top:8px}
 #lasts .hit{display:block;min-height:44px;padding:12px 10px;border-bottom:1px solid #eee;font-size:16px;line-height:1.3}

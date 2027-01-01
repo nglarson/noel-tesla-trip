@@ -15,7 +15,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v40', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v41', 'version');
   assert(await page.locator('#trips').isHidden(), 'saved trips collapsed');
   assert(await page.locator('#dep').getAttribute('type') === 'datetime-local', 'start date time picker');
   assert(await page.locator('#nontesla').count() === 1, 'non-tesla toggle');
