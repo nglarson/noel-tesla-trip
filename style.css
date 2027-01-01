@@ -22,6 +22,9 @@ button.ghost{background:#e5e7eb;color:#111}
 .places button.x{min-width:44px;padding:10px 12px}
 #ss .hit,#ds .hit,.via .hit{display:block;min-height:44px;padding:12px 10px;font-size:16px;line-height:1.35}
 .via{border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px;margin-top:10px;background:#fafafa}
+.dwellrow{display:flex;gap:8px;align-items:center;margin-top:4px}
+.dwellrow input,.via input[data-chargeto]{width:4.6rem;flex:none;min-height:44px}
+.dwellrow span,.via span{font-size:15px;color:#333}
 .via .viaacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .via .viaacts button{width:auto;min-height:44px;margin:0;padding:10px 12px;font-size:15px}
 .leg{border-top:1px solid #eee;padding:8px 0}

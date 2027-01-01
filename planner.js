@@ -54,7 +54,24 @@ function pinTarget(need,o,MX){if(!(need<=100))return null;const chg=Math.min(100
 // skipped when Bluff is already in reach, and remain available as alternates.
 const BLUFF=192;
 function otherStGeorge(s){return s&&+s.id!==BLUFF&&/^St\. George, UT\b/.test(s.name||'')}
-function optimize(near,o){if(o&&o.locks&&o.locks.length)return optimizeLocked(near,o);const {total,speed,rng,batt,buf,dep}=o,cap=rng*(o.kpm||.3),fin=o.finish||null,pin=o.pin||null,pool=fin?near.concat([fin.site]):near,pen=penaltyRate(pin?pool.concat([pin.site]):pool);
+function homeChargeStops(o){return ((o&&o.vias)||[]).filter(v=>v&&v.chargeHere&&+v.mile>0.5&&+v.mile<(+o.total)-0.5).map(v=>({mile:+v.mile,to:Math.max(0,Math.min(100,+v.chargeTo||0)),dwell:Math.max(0,+v.dwell||0)})).sort((a,b)=>a.mile-b.mile)}
+function optimizeHomeSegments(near,o,homes){let mile=0,soc=+o.batt,t=+o.dep,stops=[],cost=0,pen=penaltyRate(near);
+ const ends=homes.map(h=>({mile:h.mile,to:h.to,dwell:h.dwell,home:true})).concat([{mile:+o.total,home:false}]);
+ for(const end of ends){const span=end.mile-mile;
+  const subNear=near.filter(s=>s.mile>mile+1&&s.mile<end.mile-1).map(s=>({...s,mile:+(s.mile-mile).toFixed(3)}));
+  const subVias=(o.vias||[]).filter(v=>+v.mile>mile+0.2&&+v.mile<end.mile-0.2).map(v=>({...v,mile:+(+v.mile-mile).toFixed(3)}));
+  let r;
+  if(span<=0.3)r={stops:[],total_cost:0,arrive_soc:soc,arrive_pct:Math.round(soc),arrive_time:t,penalty:pen};
+  else r=optimizeCore(subNear,{...o,total:span,batt:soc,dep:t,vias:subVias,pin:null,finish:null,locks:undefined});
+  if(r.error)return r;r.stops.forEach(s=>{s.mile=+(+s.mile+mile).toFixed(1)});
+  stops=stops.concat(r.stops);cost+=r.total_cost||0;if(r.penalty!=null)pen=r.penalty;
+  soc=r.arrive_soc!=null?r.arrive_soc:r.arrive_pct;t=r.arrive_time;mile=end.mile;
+  if(end.home){soc=Math.max(soc,end.to);t+=end.dwell}}
+ return packPlan(stops,cost,Math.max(0,Math.min(100,soc)),t,pen)}
+function optimize(near,o){if(o&&o.locks&&o.locks.length)return optimizeLocked(near,o);
+ const homes=homeChargeStops(o);if(homes.length&&!(o&&(o.pin||o.finish)))return optimizeHomeSegments(near,o,homes);
+ return optimizeCore(near,o)}
+function optimizeCore(near,o){const {total,speed,rng,batt,buf,dep}=o,cap=rng*(o.kpm||.3),fin=o.finish||null,pin=o.pin||null,pool=fin?near.concat([fin.site]):near,pen=penaltyRate(pin?pool.concat([pin.site]):pool);
  const goal=pin?pin.site.mile:(fin?fin.site.mile:total);const st=near.filter(s=>s.mile>1&&s.mile<goal-1&&(!fin||s.id!==fin.site.id)&&(!pin||s.id!==pin.site.id));const N=st.length,LV=[];const MX=Math.min(100,o.max||90);for(let l=20;l<=MX;l+=10)LV.push(l);if(!LV.includes(MX))LV.push(MX);for(let l=MX+5;l<100;l+=5)LV.push(l);if(MX<100)LV.push(100);
  // state key: node index (-1 start) + depart level. Dijkstra on cost.
  const best=new Map(),H=[];let seq=0;

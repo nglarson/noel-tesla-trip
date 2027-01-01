@@ -128,10 +128,17 @@ async function geocode(q){q=q.trim();const key='v3:'+q.toLowerCase();const cache
  if(Array.isArray(cached)&&cached.length){const hit=canonGeoList(cached);geoCache[key]=hit;LS.set('ttp_geo',geoCache);return hit}
  let g=[];try{g=await geocode1(q)}catch{g=[]}
  if(!g.length&&looksLikeStreet(q)){try{g=await geocodeCensus(q)}catch{g=[]}}
+ if(!g.length){try{g=await geocodeOpenMeteo(q)}catch{g=[]}}
  if(!g.length&&withoutZip(q)&&withoutZip(q)!==q){try{g=await geocode1(withoutZip(q))}catch{g=[]}if(!g.length){try{g=await geocodeCensus(withoutZip(q))}catch{g=[]}}}
  if(!/[,\d]/.test(q)&&g.length){const dh=x=>hav(HOME,[x.lat,x.lon]);if(!g.some(x=>dh(x)<300)){try{g=(await geocode1(q+', CA')).concat(g)}catch{}}
   g=g.map((x,i)=>({x,i})).sort((a,b)=>(dh(a.x)<300?0:1)-(dh(b.x)<300?0:1)||(dh(a.x)<300&&dh(b.x)<300?dh(a.x)-dh(b.x):a.i-b.i)).map(o=>o.x).slice(0,5)}
  g=canonGeoList(usFirst(g).slice(0,5));if(g.length){geoCache[key]=g;LS.set('ttp_geo',geoCache)}return g}
+const ST={AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',DE:'Delaware',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming',DC:'District of Columbia'};
+async function geocodeOpenMeteo(q){const parts=String(q||'').split(',').map(s=>s.trim()).filter(Boolean);if(!parts.length)return [];
+ const name=parts[0],region=parts[1]||'',want=(ST[region.toUpperCase()]||region).toLowerCase();
+ const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?'+new URLSearchParams({name,count:8,country:'US',language:'en'}));
+ if(!r.ok)return [];const rows=(await r.json()).results||[];
+ return rows.filter(x=>String(x.name||'').toLowerCase()===name.toLowerCase()&&(!want||String(x.admin1||'').toLowerCase()===want)).map(x=>({name:[x.name,x.admin1].filter(Boolean).join(', '),lat:+x.latitude,lon:+x.longitude})).filter(x=>x.name&&isFinite(x.lat)&&isFinite(x.lon))}
 async function geocode1(q){
  const w=1100-(Date.now()-lastGeo);if(w>0)await new Promise(r=>setTimeout(r,w));lastGeo=Date.now();
  const r=await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams({q,format:'json',limit:5,countrycodes:'us,ca,mx'}),{headers:{'Accept-Language':'en'}});
@@ -174,31 +181,43 @@ function parseDwell(raw){const t=String(raw||'').trim().toLowerCase();if(!t)retu
  if(hm)return Math.max(0,+hm[1]+(hm[3]?+hm[3]/60:0));
  const m=t.match(/^(\d+)\s*(m|min|mins|minute|minutes)$/);if(m)return +m[1]/60;
  const n=Number(t);return isFinite(n)&&n>=0?n:0}
-function renderViaStops(){const el=$('vias');if(!el)return;
- el.innerHTML=viaStops.map((v,i)=>`<div class="via" data-via="${esc(v.id)}"><label for="${viaKey(v.id)}">Stop ${i+1}${v.label?' · '+esc(v.label):''}</label>
+function dwellParts(v){const h=Math.floor(+v.dwell||0),m=Math.round(((+v.dwell||0)-h)*60);return {h:v.dwellH!=null?v.dwellH:String(h||''),m:v.dwellM!=null?v.dwellM:String(m||'')}}
+function dwellTextFromParts(h,m){h=Math.max(0,parseInt(h,10)||0);m=Math.max(0,parseInt(m,10)||0);if(!h&&!m)return '';return (h?h+' hours':'')+(h&&m?' ':'')+(m?m+' min':'')}
+function renderViaStops(){const el=$('vias');if(!el)return;syncViaFromDom();
+ el.innerHTML=viaStops.map((v,i)=>{const p=dwellParts(v);const home=isHomePlace({name:v.text,lat:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lat,lon:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lon});
+  if(v.chargeAuto!==false)v.chargeHere=!!home;else if(v.chargeHere==null)v.chargeHere=!!home;if(v.chargeTo==null)v.chargeTo=+$('to').value||80;
+  return `<div class="via" data-via="${esc(v.id)}"><label for="${viaKey(v.id)}">Stop ${i+1}${v.label?' · '+esc(v.label):''}</label>
  <input id="${viaKey(v.id)}" value="${esc(v.text||'')}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="City or full street address">
  <div class="places" id="places-${viaKey(v.id)}">${placeButtons(viaKey(v.id))}</div><div class="sug" id="${viaKey(v.id)}s"></div>
- <label for="dwell-${esc(v.id)}">Time spent at this stop</label>
- <input id="dwell-${esc(v.id)}" data-dwell="${esc(v.id)}" value="${esc(v.dwellText||'')}" inputmode="decimal" placeholder="Optional, e.g. 2 hours">
+ <label>Time spent at this stop</label>
+ <div class="dwellrow"><input id="dwellh-${esc(v.id)}" data-dwellh="${esc(v.id)}" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="next" autocomplete="off" value="${esc(p.h)}" aria-label="Hours at this stop"><span>hours</span>
+ <input id="dwellm-${esc(v.id)}" data-dwellm="${esc(v.id)}" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" value="${esc(p.m)}" aria-label="Minutes at this stop"><span>min</span></div>
+ <label class="chk"><input type="checkbox" data-chargehere="${esc(v.id)}" ${v.chargeHere?'checked':''}> Charge here to</label>
+ <input data-chargeto="${esc(v.id)}" type="text" inputmode="numeric" pattern="[0-9]*" value="${esc(String(v.chargeTo))}" aria-label="Charge here to percent"><span>%</span>
  <div class="viaacts"><button type="button" class="sm ghost" data-viaup="${esc(v.id)}" ${i===0?'disabled':''}>Up</button>
  <button type="button" class="sm ghost" data-viadown="${esc(v.id)}" ${i===viaStops.length-1?'disabled':''}>Down</button>
- <button type="button" class="sm del" data-viadel="${esc(v.id)}">Remove</button></div></div>`).join('')}
+ <button type="button" class="sm del" data-viadel="${esc(v.id)}">Remove</button></div></div>`}).join('')}
 function addVia(prefill){if(viaStops.length>=8){showMsg('You can add up to 8 stops.',true);return}
- viaStops.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),text:prefill||'',dwellText:'',dwell:0});renderViaStops();scheduleIdeal(400)}
-function syncViaFromDom(){viaStops.forEach(v=>{const inp=$(viaKey(v.id)),dw=$('dwell-'+v.id);if(inp)v.text=inp.value;if(dw){v.dwellText=dw.value;v.dwell=parseDwell(dw.value)}})}
+ viaStops.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),text:prefill||'',dwellText:'',dwell:0,chargeAuto:true});renderViaStops();scheduleIdeal(400)}
+function syncViaFromDom(){viaStops.forEach(v=>{const inp=$(viaKey(v.id)),hh=$('dwellh-'+v.id),mm=$('dwellm-'+v.id),ch=document.querySelector('[data-chargehere="'+v.id+'"]'),ct=document.querySelector('[data-chargeto="'+v.id+'"]');
+ if(inp)v.text=inp.value;if(hh||mm){v.dwellH=hh?hh.value:'';v.dwellM=mm?mm.value:'';v.dwellText=dwellTextFromParts(v.dwellH,v.dwellM);v.dwell=parseDwell(v.dwellText)}
+ if(ch)v.chargeHere=!!ch.checked;if(ct&&ct.value!=='')v.chargeTo=Math.max(0,Math.min(100,+ct.value||0))})}
 async function resolveVia(v){syncViaFromDom();const key=viaKey(v.id),typed=(v.text||'').trim();if(!typed)throw 'Enter an address for each stop, or remove the empty stop.';
  if(pick[key]&&pick[key].q===typed&&isFinite(+pick[key].lat)&&pick[key].query===typed)return pick[key];
  delete pick[key];
  const g=await geocode(typed);if(!g.length)throw 'Address not found: '+typed+'. Check the street and city, then try again.';
  choosePlace(key,g[0]);pick[key].query=$(key).value;pick[key].q=$(key).value;return pick[key]}
-async function resolveVias(){syncViaFromDom();const out=[];for(const v of viaStops){const loc=await resolveVia(v);out.push({id:v.id,name:loc.name,lat:+loc.lat,lon:+loc.lon,dwell:+v.dwell||0,text:v.text})}return out}
+async function resolveVias(){syncViaFromDom();const out=[];for(const v of viaStops){const loc=await resolveVia(v);if(v.chargeAuto!==false&&(isHomePlace(loc)||isHomePlace(v.text)))v.chargeHere=true;out.push({id:v.id,name:loc.name,lat:+loc.lat,lon:+loc.lon,dwell:+v.dwell||0,text:v.text,chargeHere:!!v.chargeHere,chargeTo:+v.chargeTo||80})}return out}
 function bindViaInputs(){const box=$('vias');if(!box||box._bound)return;box._bound=true;
- box.addEventListener('input',e=>{const inp=e.target;if(inp.dataset.dwell){const v=viaStops.find(x=>x.id===inp.dataset.dwell);if(v){v.dwellText=inp.value;v.dwell=parseDwell(inp.value);scheduleIdeal(800)}return}
-  const via=inp.closest('.via');if(!via||inp.tagName!=='INPUT')return;const id=via.dataset.via,key=viaKey(id),v=viaStops.find(x=>x.id===id);if(!v)return;
-  v.text=inp.value;if(pick[key]&&pick[key].q!==inp.value)delete pick[key];scheduleIdeal(1600);
+ box.addEventListener('input',e=>{const inp=e.target;if(inp.dataset.dwellh||inp.dataset.dwellm||inp.dataset.chargeto){syncViaFromDom();scheduleIdeal(800);return}
+  if(inp.dataset.chargehere||inp.type==='checkbox')return;
+  const via=inp.closest('.via');if(!via||inp.tagName!=='INPUT'||!String(inp.id||'').startsWith('via-'))return;const id=via.dataset.via,key=viaKey(id),v=viaStops.find(x=>x.id===id);if(!v)return;
+  v.text=inp.value;if(v.chargeAuto!==false){const home=isHomePlace(v.text);v.chargeHere=home;const box=via.querySelector('[data-chargehere]');if(box)box.checked=home}
+  if(pick[key]&&pick[key].q!==inp.value)delete pick[key];scheduleIdeal(1600);
   clearTimeout(debT[key]);$(key+'s').innerHTML='';const q=inp.value.trim();if(q.length<4)return;const gen=sugGen[key]=(sugGen[key]||0)+1;
-  debT[key]=setTimeout(async()=>{if(sugGen[key]!==gen)return;$(key+'s').innerHTML='<div class="muted">Searching addresses…</div>';
-   try{const g=await geocode(q);if(sugGen[key]!==gen||inp.value.trim()!==q)return;showTypeahead(key,g)}catch{if(sugGen[key]===gen)$(key+'s').innerHTML='<div class="hit">Address search failed.</div>'}},1200)});
+  debT[key]=setTimeout(async()=>{if(sugGen[key]!==gen||!$(key+'s'))return;$(key+'s').innerHTML='<div class="muted">Searching addresses…</div>';
+   try{const g=await geocode(q);if(sugGen[key]!==gen||!$(key+'s')||inp.value.trim()!==q)return;showTypeahead(key,g)}catch{if(sugGen[key]===gen&&$(key+'s'))$(key+'s').innerHTML='<div class="hit">Address search failed.</div>'}},1200)});
+ box.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.chargehere){const v=viaStops.find(x=>x.id===e.target.dataset.chargehere);if(v)v.chargeAuto=false;syncViaFromDom();scheduleIdeal(400)}});
  box.addEventListener('click',e=>{const up=e.target.closest('[data-viaup]'),dn=e.target.closest('[data-viadown]'),rm=e.target.closest('[data-viadel]');
   if(!up&&!dn&&!rm)return;syncViaFromDom();
   if(rm){viaStops=viaStops.filter(v=>v.id!==rm.dataset.viadel);renderViaStops();scheduleIdeal(400);return}
@@ -297,21 +316,31 @@ async function osrmRoute(stops){const res=await fetch(`https://router.project-os
  const coords=rt.geometry.coordinates.map(c=>[c[1],c[0]]),total=rt.distance/1609.34,speed=total/(rt.duration/3600)*Planner.SPEED_F;
  return {coords,total,speed,duration:rt.duration}}
 function traceRoute(coords){const pts=[],cum=[];let d=0;coords.forEach((c,i)=>{if(i)d+=hav(coords[i-1],c);if(!pts.length||d-cum[cum.length-1]>=.5||i==coords.length-1){pts.push(c);cum.push(d)}});return {pts,cum}}
-function snapRoute(pts,cum,lat,lon){const k=Math.cos(lat*Math.PI/180);let bi=0,bd=1e18;pts.forEach((q,i)=>{const v=(q[0]-lat)**2+((q[1]-lon)*k)**2;if(v<bd){bd=v;bi=i}});return {i:bi,off:hav(pts[bi],[lat,lon]),cum:cum[bi]}}
+function snapRoute(pts,cum,lat,lon,after){const k=Math.cos(lat*Math.PI/180);let bi=-1,bd=1e18,pass=-1,passD=1e18,seen=false;
+ for(let i=0;i<pts.length;i++){const q=pts[i];if(after!=null&&cum[i]+0.4<after)continue;const d=hav(q,[lat,lon]),v=(q[0]-lat)**2+((q[1]-lon)*k)**2;if(v<bd){bd=v;bi=i}
+  if(after==null)continue;if(d<1.2){seen=true;if(d<passD){passD=d;pass=i}}else if(seen)break}
+ if(after!=null&&pass>=0)bi=pass;
+ if(bi<0)for(let i=0;i<pts.length;i++){const q=pts[i],v=(q[0]-lat)**2+((q[1]-lon)*k)**2;if(v<bd){bd=v;bi=i}}
+ return {i:bi,off:hav(pts[bi],[lat,lon]),cum:cum[bi]}}
+function snapVias(pts,cum,vias){let after=0;return (vias||[]).map(v=>{const pr=snapRoute(pts,cum,v.lat,v.lon,after),mile=+(pr.cum+pr.off).toFixed(1);after=Math.max(after+0.5,mile);
+ return {name:v.name,lat:v.lat,lon:v.lon,dwell:+v.dwell||0,chargeHere:!!v.chargeHere,chargeTo:v.chargeTo!=null?+v.chargeTo:null,mile,off:+pr.off.toFixed(1)}})}
 function shortPlace(n){if(isHomePlace(n)||isHomePlace({name:n}))return HOME_LABEL;const parts=String(n||'Stop').split(',').map(s=>s.trim()).filter(Boolean);if(parts.length>1&&/^\d/.test(parts[0]))return parts[1];return parts[0]||'Stop'}
+function clampSoc(n){return Math.max(0,Math.min(100,n))}
 function buildLegs(ctx,R){const marks=[{name:ctx.start&&ctx.start.name||'Start',mile:0,dwell:0}].concat(ctx.vias||[]).concat([{name:ctx.dest&&ctx.dest.name||'Destination',mile:ctx.total,dwell:0}]);
- const legs=[];let soc=ctx.batt,t=ctx.dep,prev=0,si=0;const stops=R.stops||[];
+ const legs=[];let soc=clampSoc(ctx.batt),t=ctx.dep,prev=0,si=0;const stops=R.stops||[];
  for(let i=1;i<marks.length;i++){const end=marks[i],charges=[];
   while(si<stops.length&&stops[si].mile<=end.mile+0.4){const c=stops[si++];
-   soc=c.arrive_soc!=null?c.arrive_soc:c.arrive_pct;charges.push(c);soc=c.target_pct;t=(c.leave_abs!=null?c.leave_abs:c.eta_abs+c.charge_h);prev=c.mile}
+   soc=clampSoc(c.arrive_soc!=null?c.arrive_soc:c.arrive_pct);charges.push(c);soc=clampSoc(c.target_pct);t=(c.leave_abs!=null?c.leave_abs:c.eta_abs+c.charge_h);prev=c.mile}
   const dist=Math.max(0,end.mile-prev),drive=dist/(ctx.speed||60);
   const dwellMid=Planner.dwellBetween({vias:ctx.vias},prev,end.mile);
-  t=t+dwellMid+drive;soc=soc-dist/ctx.rng*100;prev=end.mile;
-  legs.push({from:marks[i-1].name,to:end.name,miles:+(end.mile-marks[i-1].mile).toFixed(1),drive_h:+((end.mile-marks[i-1].mile)/(ctx.speed||60)).toFixed(2),arrive_time:t,arrive_pct:Math.round(soc),dwell:+end.dwell||0,charges});
+  t=t+dwellMid+drive;soc=clampSoc(soc-dist/ctx.rng*100);prev=Math.max(prev,end.mile);
+  const arrive=Math.round(soc);let depart=arrive;
+  if(end.chargeHere&&end.chargeTo!=null){soc=clampSoc(Math.max(soc,+end.chargeTo||0));depart=Math.round(soc)}
+  legs.push({from:marks[i-1].name,to:end.name,miles:+Math.max(0,end.mile-marks[i-1].mile).toFixed(1),drive_h:+(Math.max(0,end.mile-marks[i-1].mile)/(ctx.speed||60)).toFixed(2),arrive_time:t,arrive_pct:arrive,depart_pct:depart,dwell:+end.dwell||0,charges,chargeHere:!!end.chargeHere,stop:i<marks.length-1});
   t+=+end.dwell||0}
  return legs}
 function legsHtml(legs){if(!legs||!legs.length)return '';
- return `<div class="card"><b>Legs</b>${legs.map(l=>`<div class="leg"><b>${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))}</b><br>${l.miles} mi · ~${l.drive_h} h driving<br>Arrive ${ft(l.arrive_time)} with ~${l.arrive_pct}% battery${l.dwell?`<br>Stay ${l.dwell} h, then continue`:''}${l.charges.length?l.charges.map(c=>`<div class="muted">Charge at ${esc(c.name)} · arrive ${ft(c.eta_abs!=null?c.eta_abs:c.eta)} · $${(+c.cost).toFixed(2)}</div>`).join(''):'<div class="muted">No charging stop needed on this leg.</div>'}</div>`).join('')}</div>`}
+ return `<div class="card"><b>Legs</b>${legs.map(l=>`<div class="leg"><b>${esc(shortPlace(l.from))} to ${esc(shortPlace(l.to))}</b><br>${l.miles} mi · ~${l.drive_h} h driving<br>Arrive ${ft(l.arrive_time)} at ~${l.arrive_pct}%${l.stop?`<br>Leave at ~${l.depart_pct}%${l.chargeHere&&l.depart_pct>l.arrive_pct?' after charging here':''}`:''}${l.dwell?`<br>Stay ${+l.dwell} h, then continue`:''}${l.charges.length?l.charges.map(c=>`<div class="muted">Charge at ${esc(c.name)} · arrive ${ft(c.eta_abs!=null?c.eta_abs:c.eta)} · $${(+c.cost).toFixed(2)}</div>`).join(''):'<div class="muted">No charging stop needed on this leg.</div>'}</div>`).join('')}</div>`}
 async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm=+p.kwh_per_mile||.3,buf=+p.buffer,chg=+p.charge_to,max=+p.max_charge||90;
  const bad=[];const num=(v,lo,hi,nm)=>{if(!isFinite(v)||v<lo||v>hi)bad.push(`${nm} must be ${lo}–${hi}`)};
  num(rng,50,600,'Range at 100%');num(batt,1,100,'Battery now %');num(kpm,0.1,1,'kWh / mile');num(buf,0,50,'Min. battery at each stop %');num(chg,20,100,'Charge to %');
@@ -345,7 +374,7 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
    ordered=ordered.concat(mids.filter(m=>(!first||m.along>=first.along-1)&&(!last||m.along<=last.along+1)).sort((x,y)=>x.along-y.along));
    if(last&&(!ordered.length||ordered[ordered.length-1].id!=last.id))ordered.push(last)}
   const seen=new Set();ordered=ordered.filter(w=>seen.has(w.id)?false:(seen.add(w.id),true));
-  let via;try{const marks=vias.map(v=>{const pr=snapRoute(traceRoute(direct.coords).pts,traceRoute(direct.coords).cum,v.lat,v.lon);return {...v,along:pr.cum,via:true}});
+  let via;try{const tr0=traceRoute(direct.coords),marks=snapVias(tr0.pts,tr0.cum,vias).map(v=>({...v,along:v.mile,via:true}));
    const pins=ordered.map(w=>({...w,via:false}));
    const seq=marks.concat(pins).sort((x,y)=>x.along-y.along);
    via=await osrmRoute([a,...seq,b])}catch(e){return {route:direct.coords,sites:[],error:`Couldn't route through ${ordered.map(w=>w.name.split(',')[0]).join(', ')} (${e}). Clear a pinned stop and try again.`}}
@@ -389,14 +418,15 @@ async function plan(p){const a=p.start,b=p.dest,rng=+p.range,batt=+p.battery,kpm
  if(firstW){const c=takeCharge(firstW.id);locks.push({id:firstW.id,first:true,forced:true,target:c.leaveClock!=null?undefined:c.target,leaveClock:c.leaveClock})}
  for(const w of ordered){if(w.role!=='mid')continue;const c=takeCharge(w.id);locks.push({id:w.id,forced:true,target:c.leaveClock!=null?undefined:c.target,leaveClock:c.leaveClock})}
  for(const l of chargeLocks){if(used.has(String(l.id)))continue;if(firstW){const fs=near.find(s=>s.id==firstW.id),st=near.find(s=>s.id==l.id);if(fs&&st&&st.mile<fs.mile-0.5)continue}locks.push(l)}
- const viaMarks=vias.map(v=>{const pr=snapRoute(pts,cum,v.lat,v.lon);return {name:v.name,lat:v.lat,lon:v.lon,dwell:+v.dwell||0,mile:+(pr.cum+pr.off).toFixed(1),off:+pr.off.toFixed(1)}});
+ const viaMarks=snapVias(pts,cum,vias);
  const o={total,speed,rng,batt,kpm,buf,chg,max,dep,finish,pin,vias:viaMarks};if(locks.length)o.locks=locks;
  const R=Planner.optimize(near,o),base={route:coords,sites:near,total_miles:+total.toFixed(1),drive_hours:+(r.duration/3600/Planner.SPEED_F).toFixed(1),dep};
  if(R.error)return {...base,error:R.error};tagOverrides(R.stops);
- const cur={...base,dep_date:parsed.date,...R,legs:buildLegs({start:a,dest:b,vias:viaMarks,total,speed,batt,rng,dep},R),alts:Planner.alternatives(near,R,o),ctx:{near,o}},S=Planner.bestDeparture(near,o,R);
+ const legs=buildLegs({start:a,dest:b,vias:viaMarks,total,speed,batt,rng,dep},R);if(legs.length){R.arrive_pct=legs[legs.length-1].arrive_pct;R.arrive_time=legs[legs.length-1].arrive_time}
+ const cur={...base,dep_date:parsed.date,...R,legs,alts:Planner.alternatives(near,R,o),ctx:{near,o}},S=Planner.bestDeparture(near,o,R);
  if(S){const o2={...o,dep:S.hour},R2=Planner.optimize(near,o2);
-  if(!R2.error){tagOverrides(R2.stops);const best={...base,dep:S.hour,...R2,alts:Planner.alternatives(near,R2,o2),ctx:{near,o:o2}},w=x=>x.stops.filter(s=>s.warn).length;
-   if(w(best)<w(cur)||best.total_cost<cur.total_cost-0.005){if(p.depart_hour!=='')return {...cur,suggest:S,other:best,user_time:true};return {...best,dep_date:parsed.date,legs:buildLegs({start:a,dest:b,vias:viaMarks,total,speed,batt,rng,dep:S.hour},R2),suggest:S,other:cur,user_time:!!(p.depart_hour!=='')}}}}
+  if(!R2.error){tagOverrides(R2.stops);const legs2=buildLegs({start:a,dest:b,vias:viaMarks,total,speed,batt,rng,dep:S.hour},R2);if(legs2.length){R2.arrive_pct=legs2[legs2.length-1].arrive_pct;R2.arrive_time=legs2[legs2.length-1].arrive_time}const best={...base,dep:S.hour,...R2,alts:Planner.alternatives(near,R2,o2),ctx:{near,o:o2}},w=x=>x.stops.filter(s=>s.warn).length;
+   if(w(best)<w(cur)||best.total_cost<cur.total_cost-0.005){if(p.depart_hour!=='')return {...cur,suggest:S,other:best,user_time:true};return {...best,dep_date:parsed.date,legs:legs2,suggest:S,other:cur,user_time:!!(p.depart_hour!=='')}}}}
  return cur}
 // ---- rendering
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -728,14 +758,14 @@ $('imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=J
 let lastPick=null,editingId=null,planKey=null;
 const FIELDS=['s','d','rng','bat','kpm','buf','to','mx','dep','finto'],CHK=['fin'];
 const loadTrips=()=>{const t=LS.get('ttp_trips',[]);return Array.isArray(t)?t:[]},saveTrips=t=>{LS.set('ttp_trips',t);renderTrips()};
-function readInputs(){const o={};FIELDS.forEach(k=>o[k]=$(k).value);CHK.forEach(k=>o[k]=!!$(k).checked);
+function readInputs(){syncViaFromDom();const o={};FIELDS.forEach(k=>o[k]=$(k).value);CHK.forEach(k=>o[k]=!!$(k).checked);
  o.first_stop=firstSel?{id:firstSel.id,name:firstSel.name,lat:firstSel.lat,lon:firstSel.lon}:null;
  o.mid_stops=midPins.map(p=>({id:p.id,name:p.name,lat:p.lat,lon:p.lon}));
  o.avoid_stops=avoidIds.slice();
  o.last_stop=pinSel?{id:pinSel.id,name:pinSel.name,lat:pinSel.lat,lon:pinSel.lon}:null;
  o.all_networks=!!allNetworks;
  o.round_trip=!!($('round')&&$('round').checked);
- o.via_stops=viaStops.map(v=>({text:v.text,label:v.label||'',dwell:v.dwellText||'',name:pick[viaKey(v.id)]&&pick[viaKey(v.id)].name,lat:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lat,lon:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lon}));
+ o.via_stops=viaStops.map(v=>({text:v.text,label:v.label||'',dwell:v.dwellText||'',chargeHere:!!v.chargeHere,chargeTo:+v.chargeTo||80,name:pick[viaKey(v.id)]&&pick[viaKey(v.id)].name,lat:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lat,lon:pick[viaKey(v.id)]&&pick[viaKey(v.id)].lon}));
  o.charge_overrides=Object.entries(stopOverrides).filter(([,s])=>s&&s.mode==='pct'&&s.pct!=null).map(([id,s])=>({id:sid(id),pct:+s.pct}));
  o.leave_overrides=Object.entries(stopOverrides).filter(([,s])=>s&&s.mode==='leave'&&s.clock!=null).map(([id,s])=>({id:+id,leave:fh(s.clock)}));
  o.dep=depForSave(o.dep);return o}
@@ -758,7 +788,7 @@ function fillTrip(id){const x=loadTrips().find(y=>y.id==id);if(!x)return null;co
  ['s','d'].forEach(k=>{$(k+'s').innerHTML='';const g=x.geo&&x.geo[k];if(g)pick[k]={...g,name:homeLabel(g)||g.name,q:$(k).value};else delete pick[k]});
  syncNonTesla(!!v.all_networks,true);
  if($('round'))$('round').checked=!!v.round_trip;
- viaStops=Array.isArray(v.via_stops)?v.via_stops.map((s,i)=>({id:'s'+i+Date.now().toString(36),text:homeLabel(s)||s.text||s.name||'',label:s.label||'',dwellText:s.dwell||'',dwell:parseDwell(s.dwell)})):[];
+ viaStops=Array.isArray(v.via_stops)?v.via_stops.map((s,i)=>({id:'s'+i+Date.now().toString(36),text:homeLabel(s)||s.text||s.name||'',label:s.label||'',dwellText:s.dwell||'',dwell:parseDwell(s.dwell),chargeHere:s.chargeHere!=null?!!s.chargeHere:isHomePlace(s)||isHomePlace(s.text||s.name),chargeTo:s.chargeTo!=null?+s.chargeTo:80,chargeAuto:s.chargeHere==null})):[];
  renderViaStops();
  viaStops.forEach((stop,i)=>{const g=v.via_stops&&v.via_stops[i];if(g&&g.lat!=null)pick[viaKey(stop.id)]={lat:+g.lat,lon:+g.lon,name:homeLabel(g)||g.name||g.text,q:stop.text,query:stop.text}});
  if(v.first_stop&&v.first_stop.id!=null&&v.first_stop.name)selectFirst({...v.first_stop,id:sid(v.first_stop.id)});else clearFirst();
@@ -835,8 +865,8 @@ function writeCar(d){carLock=true;CAR_NUM.forEach(k=>{if(d&&d[k]!=null)$(k).valu
 function savedCar(){const d=LS.get('ttp_defaults',null);return d&&typeof d==='object'?d:FACTORY}
 function showDef(text){$('defmsg').textContent=text;$('defnote').hidden=false}
 function persistCar(){if(carLock)return;LS.set('ttp_defaults',readCar());showDef('Saved as default');scheduleIdeal()}
-async function viasFromSaved(v){const out=[];for(const s of (v&&v.via_stops)||[]){if(s&&s.lat!=null&&s.lon!=null){out.push({name:s.name||s.text,lat:+s.lat,lon:+s.lon,dwell:parseDwell(s.dwell)});continue}
-  const q=s&&(s.text||s.name);if(!q)continue;const g=await geocode(q);if(g[0])out.push({name:homeLabel(g[0])||g[0].name,lat:g[0].lat,lon:g[0].lon,dwell:parseDwell(s.dwell)})}return out}
+async function viasFromSaved(v){const out=[];for(const s of (v&&v.via_stops)||[]){const chargeHere=s&&s.chargeHere!=null?!!s.chargeHere:isHomePlace(s)||isHomePlace(s&&(s.text||s.name)),chargeTo=s&&s.chargeTo!=null?+s.chargeTo:80;if(s&&s.lat!=null&&s.lon!=null){out.push({name:s.name||s.text,lat:+s.lat,lon:+s.lon,dwell:parseDwell(s.dwell),chargeHere,chargeTo});continue}
+  const q=s&&(s.text||s.name);if(!q)continue;const g=await geocode(q);if(g[0])out.push({name:homeLabel(g[0])||g[0].name,lat:g[0].lat,lon:g[0].lon,dwell:parseDwell(s.dwell),chargeHere:s.chargeHere!=null?!!s.chargeHere:isHomePlace(g[0]),chargeTo})}return out}
 function locksFromSaved(v){const map={};v=v||{};
  if(Array.isArray(v.charge_overrides))v.charge_overrides.forEach(c=>{if(c&&c.id!=null&&isFinite(+c.pct)&&+c.pct>=1&&+c.pct<=100)map[c.id]={id:sid(c.id),target:Math.round(+c.pct)}});
  if(Array.isArray(v.leave_overrides))v.leave_overrides.forEach(c=>{const clock=c&&c.leave!=null?Planner.parseTime(c.leave):NaN;if(c&&c.id!=null&&clock!=null&&!isNaN(clock))map[c.id]={id:sid(c.id),leaveClock:clock}});
