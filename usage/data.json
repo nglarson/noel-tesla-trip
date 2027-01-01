@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-31T17:35:00-08:00",
-  "weeklyPercentUsed": 19.5,
+  "updatedAt": "2026-12-31T20:14:26-08:00",
+  "weeklyPercentUsed": 21.3,
   "weeklyResetsAt": "2027-01-05T12:48:00-08:00",
   "plan": "Premium",
   "additionalCreditsLeftUsd": 0,
@@ -11,6 +11,10 @@
     {
       "at": "2026-12-31T17:35:00-08:00",
       "weeklyPercentUsed": 19.5
+    },
+    {
+      "at": "2026-12-31T20:14:26-08:00",
+      "weeklyPercentUsed": 21.3
     }
   ]
 }
