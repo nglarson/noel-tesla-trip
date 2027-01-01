@@ -15,7 +15,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v41', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v42', 'version');
   assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
   assert(await page.locator('header a[href="usage/"]').count() === 0, 'Grok Usage link removed');
   assert(await page.locator('#addvia').count() === 1, 'add stop button');
@@ -35,7 +35,8 @@ function assert(cond, msg) {
   assert(await inputs.count() === 2, 'two stop fields');
   await inputs.nth(0).fill('Thousand Oaks, CA');
   await inputs.nth(1).fill('Riverside, CA');
-  await page.locator('#vias input[data-dwell]').nth(0).fill('2 hours');
+  await page.locator('#vias input[data-dwellh]').nth(0).fill('2');
+  await page.locator('#vias input[data-dwellm]').nth(0).fill('0');
   await page.check('#round');
   await page.waitForFunction(() => document.getElementById('d').value === '22966 Garzota Dr, Valencia, CA 91354', {timeout: 5000});
   assert(await page.locator('#trips').isHidden(), 'saved trips collapsed');
