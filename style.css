@@ -40,7 +40,7 @@ label.chk:has(#nontesla){font-size:16px;color:#111;font-weight:600}
 
 .nav{margin:6px 0;display:flex;gap:10px;align-items:center}.nav a.car{background:#3e6ae1;color:#fff;padding:6px 12px;border-radius:8px;text-decoration:none;font-weight:600}.nav a.gm{font-size:.85em;color:#3e6ae1}.hint{margin:6px 4px}
 
-#tripsc summary{cursor:pointer;font-size:16px;font-weight:700;min-height:44px;display:flex;align-items:center}
+#tripsc summary{cursor:pointer;font-size:16px;font-weight:700;min-height:44px;display:flex;align-items:center;gap:6px}
 #tripsc[open] summary{margin-bottom:6px}
 #dep{min-height:44px;max-width:100%}
 #startsug{margin-top:8px}

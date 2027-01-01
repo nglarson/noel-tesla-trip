@@ -15,7 +15,7 @@ function assert(cond, msg) {
   await page.evaluate(() => localStorage.clear());
   await page.reload({waitUntil: 'domcontentloaded'});
 
-  assert((await page.locator('header .ver').innerText()) === 'v36', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v37', 'version');
   assert(await page.locator('header a[href="pool/"]').count() === 0, 'Pool Care link removed');
   assert(await page.locator('header a[href="usage/"]').count() === 0, 'Grok Usage link removed');
   assert(await page.locator('#addvia').count() === 1, 'add stop button');
@@ -26,6 +26,8 @@ function assert(cond, msg) {
   await page.fill('#s', home);
   await page.click('[data-sethome="s"]');
   await page.waitForFunction(() => /Home saved/.test(document.getElementById('msg').textContent || ''), {timeout: 20000});
+  assert((await page.locator('#s').inputValue()) === home, 'home field uses Valencia label: ' + await page.locator('#s').inputValue());
+  assert(!/Rancho Santa Clarita/.test(await page.locator('#s').inputValue()), 'home field hides geocoder city');
 
   await page.click('#addvia');
   await page.click('#addvia');
@@ -35,7 +37,7 @@ function assert(cond, msg) {
   await inputs.nth(1).fill('Riverside, CA');
   await page.locator('#vias input[data-dwell]').nth(0).fill('2 hours');
   await page.check('#round');
-  await page.waitForFunction(() => /Garzota|Valencia/.test(document.getElementById('d').value), {timeout: 5000});
+  await page.waitForFunction(() => document.getElementById('d').value === '22966 Garzota Dr, Valencia, CA 91354', {timeout: 5000});
   assert(await page.locator('#tripsc').evaluate(el => !el.open), 'saved trips collapsed');
   assert(await page.locator('label[for="dep"]').innerText() === 'Start date & time (leave at)', 'start time label');
   await page.fill('#dep', '2026-12-28T22:30');
@@ -51,7 +53,8 @@ function assert(cond, msg) {
   assert(!/Error|not found|failed/i.test(msg), 'plan error: ' + msg);
   const sum = await page.locator('#sum').innerText();
   assert(/Thousand Oaks/.test(sum) && /Riverside/.test(sum), 'legs missing: ' + sum.slice(0, 500));
-  assert(/Home to Thousand Oaks|Valencia to Thousand Oaks|Garzota/.test(sum) || /to Thousand Oaks/.test(sum), 'first leg');
+  assert(/22966 Garzota Dr, Valencia, CA 91354 to Thousand Oaks/.test(sum), 'first leg uses Home label: ' + sum.slice(0, 500));
+  assert(!/Rancho Santa Clarita/.test(sum), 'route results hide geocoder city');
   assert(/to Riverside/.test(sum), 'second leg');
   assert(/Riverside to/.test(sum), 'return leg');
   assert(/Arrive/.test(sum) && /battery/.test(sum), 'arrival and battery');
@@ -61,6 +64,8 @@ function assert(cond, msg) {
   page.once('dialog', d => d.accept('Home loop'));
   await page.click('#save');
   await page.waitForFunction(() => /Home loop/.test(document.getElementById('trips').innerText || ''), {timeout: 5000});
+  assert(/22966 Garzota Dr, Valencia, CA 91354/.test(await page.locator('#trips').innerText()), 'saved trip shows Valencia Home');
+  assert(!/Rancho Santa Clarita/.test(await page.locator('#trips').innerText()), 'saved trip hides geocoder city');
   await page.locator('#tripsc').evaluate(el => { el.open = true; });
   await page.click('#trips button[data-t="edit"]');
   assert(await page.locator('#vias input[id^="via-"]').count() === 2, 'saved stops restored');
