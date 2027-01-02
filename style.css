@@ -54,6 +54,9 @@ button.savebtn{background:#f59e0b;color:#111;min-height:44px}
 button.savebtn.cheap{background:#b45309;color:#fff;font-weight:700;width:100%;margin-top:8px}
 .badge.savedflag{background:#fef3c7;color:#92400e}
 .savedst{border-top:1px solid #eee;padding:8px 0}.savedst:first-child{border-top:0}
+.savedst,.savedst .copytext,.copybox textarea{-webkit-user-select:text;user-select:text}
+#copyallst{margin:8px 0}
+.copybox{margin-top:8px}.copybox textarea{width:100%;min-height:120px;font-size:16px;margin-top:6px}
 .savedst .tacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .savedst .tacts button,.savedst .tacts a{flex:1;margin:0;padding:12px 10px;font-size:16px;text-align:center;text-decoration:none;border-radius:8px;min-height:44px;box-sizing:border-box}
 .savedst .tacts a{background:#3e6ae1;color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center}

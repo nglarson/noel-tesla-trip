@@ -108,7 +108,7 @@ function parseLegs(sum) {
   await page.goto(base, {waitUntil: 'domcontentloaded'});
   await seed(page);
   await page.reload({waitUntil: 'domcontentloaded'});
-  assert((await page.locator('header .ver').innerText()) === 'v46', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v47', 'version');
 
   const sum = await planTrip(page, {chargeSue: false, dwell: {h: 1, m: 30}});
   console.log(sum);
