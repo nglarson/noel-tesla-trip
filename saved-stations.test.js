@@ -18,7 +18,7 @@ function assert(cond, msg) {
     if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
   });
   await page.reload({waitUntil: 'domcontentloaded'});
-  assert((await page.locator('header .ver').innerText()) === 'v46', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v47', 'version');
   assert(await page.locator('#savedst').isHidden(), 'saved charging stations folded by default');
   assert(/Saved charging stations/.test(await page.locator('#savedstbtn').innerText()), 'saved stations heading');
 

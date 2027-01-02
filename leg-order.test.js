@@ -88,7 +88,7 @@ function assertOrder(label, result) {
   await page.goto(base, {waitUntil: 'domcontentloaded'});
   await seed(page);
   await page.reload({waitUntil: 'domcontentloaded'});
-  assert((await page.locator('header .ver').innerText()) === 'v46', 'version');
+  assert((await page.locator('header .ver').innerText()) === 'v47', 'version');
   assert(await page.evaluate(() => (JSON.parse(localStorage.getItem('ttp_trips') || '[]')[0] || {}).name) === "Sue & Berry's Riverside", 'saved trip kept');
 
   const round = await plan(page, 'round');

@@ -583,23 +583,40 @@ function saveStationById(id){const st=stationById(id);if(!st){showMsg('That stat
  showMsg('Saved '+rec.name+'.',false)}
 function appleAddrURL(addr){return 'https://maps.apple.com/?q='+encodeURIComponent(addr||'')}
 function savedNearRoute(st){if(!last||!last.route||!isFinite(+st.lat))return false;const tr=traceRoute(last.route);const pr=snapRoute(tr.pts,tr.cum,+st.lat,+st.lon);return pr.off<=8}
+function stationCopyText(s){const lines=[s.name||'',s.address||'',s.network||''];
+ if(s.price&&s.price!=='Price not listed')lines.push(s.price);
+ if(s.offpeak)lines.push(s.offpeak);
+ return lines.filter(Boolean).join('\n')}
+function allStationsCopyText(){return loadSavedStations().map(stationCopyText).join('\n\n')}
+function copyFallback(text){const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.left='-9999px';document.body.appendChild(ta);ta.focus();ta.select();ta.setSelectionRange(0,text.length);
+ let ok=false;try{ok=document.execCommand('copy')}catch(e){ok=false}ta.remove();return ok}
+function showCopyBox(text){let box=$('copybox');if(!box){box=document.createElement('div');box.id='copybox';box.className='copybox';($('savedst')||document.body).appendChild(box)}
+ box.innerHTML='<div class="muted">Copy did not finish. Long-press the text and tap Copy.</div><textarea readonly></textarea>';
+ box.querySelector('textarea').value=text;box.hidden=false}
+function flashCopied(btn){if(!btn)return;const old=btn.textContent;btn.textContent='Copied';clearTimeout(btn._copied);btn._copied=setTimeout(()=>{btn.textContent=old},1600)}
+function copyStationText(text,btn){const finish=ok=>{if(ok)flashCopied(btn);else showCopyBox(text)};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(()=>finish(true)).catch(()=>finish(copyFallback(text)));return}
+ finish(copyFallback(text))}
 function renderSavedStations(){const list=loadSavedStations(),el=$('savedst');if(!el)return;
  if($('savedstcount'))$('savedstcount').textContent=list.length?`(${list.length})`:'';
  if(!list.length){el.innerHTML='<div class="muted">No saved charging stations yet. Plan a trip, then tap Save on a station.</div>';return}
- el.innerHTML=list.map(s=>{const when=s.saved?new Date(s.saved).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+ el.innerHTML=`<button type="button" class="sm" id="copyallst">Copy all</button>`+list.map(s=>{const when=s.saved?new Date(s.saved).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
   const near=savedNearRoute(s)?'<span class="badge savedflag">Saved · near this route</span>':'';
-  return `<div class="savedst" data-saved="${esc(s.id)}"><b>${esc(s.name)}</b> ${near}<div class="muted">${esc(s.address||'')}</div>
+  return `<div class="savedst" data-saved="${esc(s.id)}"><div class="copytext"><b>${esc(s.name)}</b> ${near}<div class="muted">${esc(s.address||'')}</div>
   <div>${esc(s.network||'')} · ${esc(s.price||'Price not listed')}</div>
   ${s.offpeak?`<div class="muted">${esc(s.offpeak)}</div>`:''}
-  <div class="muted">Saved ${esc(when)}</div>
-  <div class="tacts"><button type="button" class="sm" data-addsaved="${esc(s.id)}">Add as stop</button>
+  <div class="muted">Saved ${esc(when)}</div></div>
+  <div class="tacts"><button type="button" class="sm" data-copysaved="${esc(s.id)}">Copy</button>
+  <button type="button" class="sm" data-addsaved="${esc(s.id)}">Add as stop</button>
   <a href="${appleAddrURL(s.address||s.name)}" target="_blank" rel="noopener">Open in Maps</a>
   <button type="button" class="sm del" data-rmsaved="${esc(s.id)}">Remove</button></div></div>`}).join('')}
 function setSavedFolded(folded){folded=!!folded;if($('savedst'))$('savedst').hidden=folded;if($('savedstfold'))$('savedstfold').hidden=folded;
  if($('savedstbtn')){$('savedstbtn').setAttribute('aria-expanded',folded?'false':'true');const chev=$('savedstbtn').querySelector('.chev');if(chev)chev.textContent=folded?'▸':'▾';if($('savedstword'))$('savedstword').textContent=folded?'Show':'Hide'}}
 if($('savedstbtn'))$('savedstbtn').onclick=()=>setSavedFolded(!$('savedst').hidden);
 if($('savedstfold'))$('savedstfold').onclick=()=>setSavedFolded(true);
-if($('savedst'))$('savedst').addEventListener('click',e=>{const add=e.target.closest('[data-addsaved]'),rm=e.target.closest('[data-rmsaved]');
+if($('savedst'))$('savedst').addEventListener('click',e=>{const copy=e.target.closest('[data-copysaved]'),all=e.target.closest('#copyallst'),add=e.target.closest('[data-addsaved]'),rm=e.target.closest('[data-rmsaved]');
+ if(copy){const s=loadSavedStations().find(x=>sameId(x.id,copy.dataset.copysaved));if(s)copyStationText(stationCopyText(s),copy);return}
+ if(all){copyStationText(allStationsCopyText(),all);return}
  if(add){const s=loadSavedStations().find(x=>sameId(x.id,add.dataset.addsaved));if(!s)return;if(!last||!last.stops){showMsg('Plan a trip first, then add this saved station as a stop.',true);return}addPinned({id:s.id,name:s.name,lat:s.lat,lon:s.lon,tesla:!!s.tesla});return}
  if(rm){const s=loadSavedStations().find(x=>sameId(x.id,rm.dataset.rmsaved));if(!s)return;if(!confirm('Remove saved station "'+s.name+'"?'))return;LS.set(SAVEDST,loadSavedStations().filter(x=>!sameId(x.id,s.id)));renderSavedStations();if(routePack)renderAlong();if(last&&last.stops)renderPlan(last)}});
 function stationCard(st,cheap){const info=st.priceInfo||{},addr=addrLine(st)||st.street||'';
